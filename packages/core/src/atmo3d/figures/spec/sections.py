@@ -156,8 +156,8 @@ def section_motion(run, fixes, t, sec):
 
 def domain_box(run):
     """(x0, x1, y0, y1) grid km of the whole domain."""
-    dxk, dyk = run.dx / 2000.0, run.dy / 2000.0
-    return run.xh[0] - dxk, run.xh[-1] + dxk, run.yh[0] - dyk, run.yh[-1] + dyk
+    ex, ey = run.x_edges, run.y_edges  # (the outer cells' edges: a stretched grid's too)
+    return float(ex[0]), float(ex[-1]), float(ey[0]), float(ey[-1])
 
 
 def _or(v, default):

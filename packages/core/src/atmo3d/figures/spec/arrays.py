@@ -312,8 +312,12 @@ def _extract_plan(run, F, spec, i, t, center, fixes, storm, out, progress=None):
                 out[f"L{j}_gu"] = np.asarray(u[::g, ::g], dtype=np.float32)
                 out[f"L{j}_gv"] = np.asarray(v[::g, ::g], dtype=np.float32)
                 continue
-            st = max(1, int(round(float(lay["spacing"]) * 1000.0 / run.dx)))
-            sl = (slice(st // 2, None, st), slice(st // 2, None, st))
+            sp = float(lay["spacing"])
+            if getattr(run, "stretched", False):  # (arrows sp km apart, not cells)
+                sl = np.ix_(_even_picks(out["y"], sp), _even_picks(out["x"], sp))
+            else:
+                st = max(1, int(round(sp * 1000.0 / run.dx)))
+                sl = (slice(st // 2, None, st), slice(st // 2, None, st))
             X, Y = np.meshgrid(out["x"], out["y"])
             out[f"L{j}_x"], out[f"L{j}_y"] = X[sl], Y[sl]
             out[f"L{j}_u"], out[f"L{j}_v"] = u[sl], v[sl]
@@ -510,6 +514,20 @@ def reduce_layer(run, F, lay, t, fixes=None, progress=None):
     return swath.reduce(run, F, lay, t, centers, storm, progress)
 
 
+def _even_picks(c, sp):
+    """Indices of points c (km, increasing) nearest to every sp km over them (from sp / 2
+    in): even arrows on a stretched grid."""
+    c = np.asarray(c, np.float64)
+    if c.size < 2 or sp <= 0:
+        return np.arange(c.size)
+    want = np.arange(c[0] + 0.5 * sp, c[-1] + 1e-9, sp)
+    if not want.size:
+        want = np.array([0.5 * (c[0] + c[-1])])
+    k = np.clip(np.searchsorted(c, want), 1, c.size - 1)
+    k = np.where(np.abs(c[k - 1] - want) <= np.abs(c[k] - want), k - 1, k)
+    return np.unique(k)
+
+
 def _strip(run, vol, fi, fj, zq, across, width, t=None):
     """render.sample_section (at time t: a terrain run's heights), or with width (km)
     > 0 its mean over lines parallel to the section within width / 2 either side
@@ -518,9 +536,9 @@ def _strip(run, vol, fi, fj, zq, across, width, t=None):
     function giving columns (render.section_columns: every line's in one read)."""
     if not width or width <= 0:
         return render.sample_section(run, vol, fi, fj, zq, t)
-    dxk, dyk = run.dx / 1000.0, run.dy / 1000.0
-    n = int(min(21, max(3, round(width / min(dxk, dyk)) + 1)))
-    lines = [(fi + o * across[0] / dxk, fj + o * across[1] / dyk)
+    n = int(min(21, max(3, round(width / (min(run.dx_min, run.dy_min) / 1000.0)) + 1)))
+    xs, ys = run.x_at(fi), run.y_at(fj)  # (offset in km: a stretched grid's cells vary)
+    lines = [(run.fi(xs + o * across[0]), run.fj(ys + o * across[1]))
              for o in np.linspace(-0.5 * width, 0.5 * width, n)]
     vols = [vol] * n
     if callable(vol):

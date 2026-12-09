@@ -7,10 +7,15 @@ import numpy as np
 import pytest
 
 from atmo3d.core import catalog as C, volume3d
+from atmo3d.core.run import GridPositions
+
+
+class _Grid(GridPositions, SimpleNamespace):
+    """A run's grid: xh, yh and what GridPositions gives (fi, x_at, dx_min, ...)."""
 
 X1 = np.arange(0.25, 40.0, 0.5)  # km, dx = 500 m
 Z = np.concatenate([np.arange(0.05, 1.0, 0.1), np.arange(1.2, 10.0, 0.4)])
-RUN = SimpleNamespace(xh=X1, yh=X1, z=Z, dx=500.0, dy=500.0, nk=len(Z))
+RUN = _Grid(xh=X1, yh=X1, z=Z, dx=500.0, dy=500.0, nk=len(Z))
 SH = (len(Z), len(X1), len(X1))
 BOX = (5.0, 35.0, 5.0, 35.0)
 XX = np.broadcast_to(X1[None, None, :], SH)
@@ -111,7 +116,7 @@ def test_the_3d_pane_ignores_a_late_restyle_echo():
     assert fig.data[0].visible == "legendonly" and not sent
 
 
-class _Run(SimpleNamespace):
+class _Run(_Grid):
     """RUN with what build_scene needs: volumes kept in a dict, loading counted."""
 
     terrain = False  # (a flat run, as Run)

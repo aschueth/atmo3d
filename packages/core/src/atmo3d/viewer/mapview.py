@@ -23,8 +23,8 @@ from ..core.run import Cancelled, FileBusy, MissingAtTime, reporting
 from ..core.fields import deriv_name, palette
 from ..theme import ACCENT, BG, GRID, MUTED
 from .layers import minus_spec
-from .ui import (EMPTY_LINES, EMPTY_VEC, KEEP_ASPECT_JS, _cbar_label, _html, log_button,
-                 fill_mappers, put_mapper, show_log, style_fig)
+from .ui import (EMPTY_LINES, EMPTY_VEC, KEEP_ASPECT_JS, _cbar_label, _html, fill_mappers,
+                 km_format, log_button, put_mapper, show_log, style_fig)
 
 
 # value of an image pixel from its uint16 code (render.image_codes); the range is in the source
@@ -105,7 +105,9 @@ class MapView:
         for _ in self.vecs:
             self._vec_glyphs(fig)
         hover = HoverTool(renderers=[self.img_r],
-                          tooltips=[("x, y", "$x{0.0}, $y{0.0} km"), ("value", "@image{custom}")],
+                          tooltips=[("x, y", f"$x{{{km_format(self.run)}}}, "
+                                             f"$y{{{km_format(self.run)}}} km"),
+                                    ("value", "@image{custom}")],
                           formatters={"@image": CustomJSHover(args=dict(src=self.img_src),
                                                               code=DECODE_JS)})
         self._build_geo(fig, hover)  # (boundaries, lat/lon lines: runs with a map projection)

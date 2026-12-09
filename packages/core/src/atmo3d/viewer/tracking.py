@@ -180,7 +180,8 @@ class TrackPanel:
     def _trk_preset(self, metric):
         """Default settings per tracked field.  Updraft: w at 1 km with a Gaussian of
         sigma = 3 grid points, as in storm_tracking.ipynb."""
-        dxk = self.run.dx / 1000.0 if self.run.grid else 1.0  # (radar: no tracking)
+        # (the finest cells: a stretched grid's, where its storm is; radar: no tracking)
+        dxk = min(self.run.dx_min, self.run.dy_min) / 1000.0 if self.run.grid else 1.0
         z, smooth, kernel = {"w": (1.0, 3 * dxk, "gauss"), "zeta": (1.0, 1.0, "box"),
                              "uh": (self.trk_z.value, 1.0, "box"),
                              "pmin": (1.0, 1.0, "box"),

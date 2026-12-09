@@ -40,9 +40,9 @@ def box_indices(run, box):
 
 
 def _fij(run, x, y):
-    """Fractional grid indices (i, j) of points x, y (km)."""
-    return ((np.asarray(x, np.float64) - run.xh[0]) / (run.dx / 1000.0),
-            (np.asarray(y, np.float64) - run.yh[0]) / (run.dy / 1000.0))
+    """Fractional grid indices (i, j) of points x, y (km), on the real xh / yh (a
+    stretched grid's too)."""
+    return run.fi(x), run.fj(y)
 
 
 def columns(H, fi, fj):
@@ -180,8 +180,8 @@ def isosurface(run, vol, box, value, stride, smooth, zmax, H=None, part=False):
     else:
         z = map_coordinates(np.asarray(Hb[:kmax], np.float64), verts.T, order=1,
                             mode="nearest")
-    y = run.yh[j0] + jy * stride * run.dy / 1000.0
-    x = run.xh[i0] + ix * stride * run.dx / 1000.0
+    y = run.y_at(j0 + jy * stride)  # (fractional indices: a stretched grid's places)
+    x = run.x_at(i0 + ix * stride)
     return dict(x=x.astype(np.float32), y=y.astype(np.float32), z=z.astype(np.float32),
                 faces=faces.astype(np.int32), step=step)
 
@@ -197,9 +197,10 @@ def surface_vectors(run, u, v, box, n_across=20, ref_speed=20.0):
     spd = np.hypot(uu, vv)
     good = np.isfinite(spd) & (spd > 0.01 * ref_speed)
     x, y, uu, vv, spd = x[good], y[good], uu[good], vv[good], spd[good]
-    k = 0.9 * s * run.dx / 1000.0 / ref_speed  # km per unit
+    gap = float(run.xh[i1 - 1] - run.xh[i0]) * s / max(i1 - i0 - 1, 1)  # (km apart)
+    k = 0.9 * gap / ref_speed  # km per unit
     x1, y1 = x + uu * k, y + vv * k
-    hl = np.minimum(0.35 * spd * k, 0.3 * s * run.dx / 1000.0)  # head length (km)
+    hl = np.minimum(0.35 * spd * k, 0.3 * gap)  # head length (km)
     ang = np.arctan2(vv, uu)
     nan = np.full_like(x, np.nan)
     hx = [x1 - hl * np.cos(ang + a) for a in (0.45, -0.45)]
@@ -214,7 +215,7 @@ def _stream_step(run, length, direction):
     """streamlines' step (km)."""
     if direction == "both":
         length = 0.5 * length
-    return max(0.6 * run.dx / 1000.0, length / 500.0)
+    return max(0.6 * min(run.dx_min, run.dy_min) / 1000.0, length / 500.0)  # (finest)
 
 
 def stream_part(run, box, length, direction):
@@ -223,8 +224,8 @@ def stream_part(run, box, length, direction):
     cut back to the box)."""
     i0, i1, j0, j1 = box_indices(run, box)
     ds = _stream_step(run, length, direction)
-    mi = int(np.ceil(ds / (run.dx / 1000.0))) + 2
-    mj = int(np.ceil(ds / (run.dy / 1000.0))) + 2
+    mi = int(np.ceil(ds / (run.dx_min / 1000.0))) + 2  # (cells: the finest, the most)
+    mj = int(np.ceil(ds / (run.dy_min / 1000.0))) + 2
     return max(j0 - mj, 0), min(j1 + mj, run.nj), max(i0 - mi, 0), min(i1 + mi, run.ni)
 
 
@@ -259,7 +260,6 @@ def streamlines(run, U, V, W, box, ztop, seed_z, n_seed=12, length=30.0,
     Returns x, y, z (km), w (m/s) as NaN-separated arrays, plus `segs`: per line
     (first, end, seed) indices into those arrays, or None."""
     x0, x1, y0, y1 = box
-    dxk, dyk = run.dx / 1000.0, run.dy / 1000.0
     ds = _stream_step(run, length, direction)  # km per step
     if direction == "both":
         length = 0.5 * length
@@ -290,8 +290,7 @@ def streamlines(run, U, V, W, box, ztop, seed_z, n_seed=12, length=30.0,
         return Hc[r, k0 + 1] - Hc[r, k0]
 
     def vel(p):
-        fi = (p[:, 0] - run.xh[0]) / dxk
-        fj = (p[:, 1] - run.yh[0]) / dyk
+        fi, fj = _fij(run, p[:, 0], p[:, 1])
         fk = np.interp(p[:, 2], run.z, kidx) if H is None else frac_level(cols(p), p[:, 2])
         c = np.stack([fk, fj - oj, fi - oi])
         u = map_coordinates(U, c, order=1, mode="nearest") - cu
@@ -381,8 +380,7 @@ def sample_points(run, vol, x, y, z, t=None, H=None):
     """Trilinear values of a (nk, nj, ni) volume at points (km).  On a terrain run z is
     above sea level, placed among the levels of the point's column at time t (or of
     the level heights H, km MSL, given instead)."""
-    fi = (np.asarray(x) - run.xh[0]) / (run.dx / 1000.0)
-    fj = (np.asarray(y) - run.yh[0]) / (run.dy / 1000.0)
+    fi, fj = _fij(run, x, y)
     if not run.terrain:
         fk = np.interp(z, run.z, np.arange(run.nk, dtype=np.float64))
     else:

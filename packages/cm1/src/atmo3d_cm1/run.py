@@ -37,6 +37,10 @@ class CM1Run(Run):
         with IO_LOCK, netCDF4.Dataset(self.files[0]) as d:
             self.xh = np.asarray(d["xh"][:], dtype=np.float64)  # km
             self.yh = np.asarray(d["yh"][:], dtype=np.float64)
+            # the cells' faces (a stretched grid's are not halfway between the points)
+            for k in ("xf", "yf"):
+                if k in d.variables:
+                    setattr(self, k, np.asarray(d[k][:], dtype=np.float64))
             # scalar heights: "z" in CM1's own layout, "zh" in the CF-style one
             self.z = np.asarray(d["z" if "z" in d.variables else "zh"][:], dtype=np.float64)
             self.zf = np.asarray(d["zf"][:], dtype=np.float64)

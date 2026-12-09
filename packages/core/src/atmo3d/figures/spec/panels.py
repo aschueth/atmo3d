@@ -644,9 +644,11 @@ def sounding_column(run, entry, fixes, progress=None, storm=("rm", (0.0, 0.0))):
                 return "no track position at this time"
             x, y = pos[0] + x, pos[1] + y
         i, j = run.ij(x, y)
-        h = int(round(float(w.get("avg", 0.0)) * 500.0 / run.dx))
-        i0, i1 = max(0, i - h), min(run.ni, i + h + 1)
-        j0, j1 = max(0, j - h), min(run.nj, j + h + 1)
+        dxl, dyl = run.spacing_at(x, y)  # (the cells there: a stretched grid's)
+        hi = int(round(float(w.get("avg", 0.0)) / 2.0 / dxl))
+        hj = int(round(float(w.get("avg", 0.0)) / 2.0 / dyl))
+        i0, i1 = max(0, i - hi), min(run.ni, i + hi + 1)
+        j0, j1 = max(0, j - hj), min(run.nj, j + hj + 1)
         w10 = sounding_wind10(run, t, (i0, i1, j0, j1))
         c = {}
         got = run.read_boxes([v for v in names if run.cached(v, t) is None], t, i0, i1, j0, j1)

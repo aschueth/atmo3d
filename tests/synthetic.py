@@ -52,8 +52,22 @@ RUNS = {"supercell": dict(vmax=22.0, wmax=35.0),
 
 
 # ------------------------------------------------------------------ grid / base state
+STRETCH = False  # (stretched_xf for x and y: write_run on a stretched grid; tests set it)
+
+
+def stretched_xf():
+    """A stretched horizontal grid's faces (km), as CM1's stretch_x / stretch_y make one:
+    NI / 2 cells of 0.25 km in the middle, then NI / 4 each side 1.1 times wider each
+    (to about 2.5 km at the edges; the mean about 2.5 times the inner spacing)."""
+    inner, n_out = 0.25, NI // 4
+    out = inner * 1.1 ** np.arange(1, n_out + 1)
+    w = np.concatenate([out[::-1], np.full(NI - 2 * n_out, inner), out])
+    xf = np.concatenate([[0.0], np.cumsum(w)])
+    return xf - 0.5 * xf[-1]
+
+
 def grid():
-    xf = (np.arange(NI + 1) - NI / 2) * DX  # km, origin at the domain centre
+    xf = stretched_xf() if STRETCH else (np.arange(NI + 1) - NI / 2) * DX  # km, centred
     dz = 0.1 + 0.6 * np.arange(NK) / (NK - 1)  # stretched: 100 m to 700 m
     zf = np.concatenate([[0.0], np.cumsum(dz)])
     return dict(xf=xf, xh=0.5 * (xf[:-1] + xf[1:]), zf=zf, z=0.5 * (zf[:-1] + zf[1:]))

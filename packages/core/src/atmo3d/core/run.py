@@ -876,7 +876,115 @@ class Source:
         raise NotImplementedError
 
 
-class Run(Source):
+class GridPositions:
+    """Positions (km) and grid indices on a grid's real xh / yh (km), a stretched one's
+    too (CM1's stretch_x / stretch_y), for Run and anything shaped like one (xh, yh;
+    xf, yf: the cells' faces, when known).  Fractional indices are linear between the
+    points, and past the ends at the end spacing: on a uniform grid (x - xh[0]) / dx."""
+
+    @staticmethod
+    def _frac(v, c):
+        c = np.asarray(c, np.float64)
+        v = np.asarray(v, np.float64)
+        if c.size < 2:
+            return np.zeros_like(v)
+        f = np.interp(v, c, np.arange(c.size, dtype=np.float64))
+        f = np.where(v < c[0], (v - c[0]) / (c[1] - c[0]), f)
+        return np.where(v > c[-1], c.size - 1 + (v - c[-1]) / (c[-1] - c[-2]), f)
+
+    @staticmethod
+    def _at(f, c):
+        c = np.asarray(c, np.float64)
+        f = np.asarray(f, np.float64)
+        if c.size < 2:
+            return np.full_like(f, c[0] if c.size else 0.0)
+        v = np.interp(f, np.arange(c.size, dtype=np.float64), c)
+        v = np.where(f < 0, c[0] + f * (c[1] - c[0]), v)
+        return np.where(f > c.size - 1, c[-1] + (f - c.size + 1) * (c[-1] - c[-2]), v)
+
+    def fi(self, x):
+        """Fractional column index of x (km)."""
+        return self._frac(x, self.xh)
+
+    def fj(self, y):
+        """Fractional row index of y (km)."""
+        return self._frac(y, self.yh)
+
+    def x_at(self, fi):
+        """x (km) of fractional column index fi."""
+        return self._at(fi, self.xh)
+
+    def y_at(self, fj):
+        """y (km) of fractional row index fj."""
+        return self._at(fj, self.yh)
+
+    def ij(self, x, y):
+        """Nearest scalar-grid indices for a position in km."""
+        i = int(np.clip(np.rint(self.fi(x)), 0, len(self.xh) - 1))
+        j = int(np.clip(np.rint(self.fj(y)), 0, len(self.yh) - 1))
+        return i, j
+
+    @property
+    def dx_min(self):
+        """The finest x spacing (m)."""
+        d = np.diff(np.asarray(self.xh, np.float64))
+        return float(d.min()) * 1000.0 if d.size else float(getattr(self, "dx", 1000.0))
+
+    @property
+    def dy_min(self):
+        """The finest y spacing (m)."""
+        d = np.diff(np.asarray(self.yh, np.float64))
+        return float(d.min()) * 1000.0 if d.size else float(getattr(self, "dy", 1000.0))
+
+    @property
+    def stretched(self):
+        """Whether the spacing varies (by more than 0.1 %)."""
+        return any(d.size and float(np.ptp(d)) > 1e-3 * float(np.mean(d))
+                   for d in (np.diff(np.asarray(c, np.float64)) for c in (self.xh, self.yh)))
+
+    @staticmethod
+    def _edges(c):
+        c = np.asarray(c, np.float64)
+        if c.size < 2:
+            return np.array([c[0] - 0.5, c[0] + 0.5]) if c.size else np.array([0.0, 1.0])
+        mid = 0.5 * (c[1:] + c[:-1])
+        return np.concatenate(([c[0] - (mid[0] - c[0])], mid, [c[-1] + (c[-1] - mid[-1])]))
+
+    @property
+    def x_edges(self):
+        """The columns' edges (km): len(xh) + 1, xf when known, else halfway between the
+        points."""
+        xf = getattr(self, "xf", None)
+        return np.asarray(xf, np.float64) if xf is not None and len(xf) == len(self.xh) + 1 \
+            else self._edges(self.xh)
+
+    @property
+    def y_edges(self):
+        """The rows' edges (km): len(yh) + 1 (yf, else halfway)."""
+        yf = getattr(self, "yf", None)
+        return np.asarray(yf, np.float64) if yf is not None and len(yf) == len(self.yh) + 1 \
+            else self._edges(self.yh)
+
+    def spacing_at(self, x, y):
+        """(dx, dy) km of the cells at x, y (km): the local spacing on a stretched grid."""
+        i, j = self.ij(x, y)
+        ex, ey = self.x_edges, self.y_edges
+        return float(ex[i + 1] - ex[i]), float(ey[j + 1] - ey[j])
+
+    @property
+    def spacing_label(self):
+        """'250 m', or a stretched grid's '2–1000 m (stretched)'."""
+        if not self.stretched:
+            return f"{self.dx:.0f} m"
+        hi = max(float(np.max(np.diff(self.xh))), float(np.max(np.diff(self.yh)))) * 1000.0
+        lo = min(self.dx_min, self.dy_min)
+
+        def m(v):  # (whole metres; under 10 m to a tenth)
+            return f"{v:.0f}" if v >= 10 else f"{v:.1f}".rstrip("0").rstrip(".")
+        return f"{m(lo)}–{m(hi)} m (stretched)"
+
+
+class Run(GridPositions, Source):
     """Output of one model run on a regular grid: times, a grid and fields, read one
     time at a time.
 
@@ -887,6 +995,7 @@ class Run(Source):
       files   one output file per time (their stat says when a time changed)
       times   simulation time (s) of each time index
       xh, yh  scalar-point x, y (km); z, zf scalar and staggered heights (km)
+      (xf, yf  optional: the cells' faces, km, ni + 1 / nj + 1; else halfway between)
       vars    {name: VarInfo} of the fields in the files, by atmo3d's names
       var_times  {name: frozenset of time indices} for fields only at some times
       attrs   global attributes; nml the run's namelist ({} if none)
@@ -897,10 +1006,13 @@ class Run(Source):
     sampled = True
 
     def _grid_done(self):
-        """Sizes and spacing from xh, yh, z (call once they are set)."""
+        """Sizes and spacing from xh, yh, z (call once they are set).  dx, dy: the mean
+        spacing (m); the finest, whether it is stretched and positions on the real
+        xh / yh: GridPositions."""
         self.ni, self.nj, self.nk = len(self.xh), len(self.yh), len(self.z)
-        self.dx = float(np.mean(np.diff(self.xh))) * 1000.0  # m
-        self.dy = float(np.mean(np.diff(self.yh))) * 1000.0
+        ddx, ddy = (np.diff(np.asarray(c, np.float64)) for c in (self.xh, self.yh))
+        self.dx = float(np.mean(ddx)) * 1000.0 if ddx.size else 1000.0  # m
+        self.dy = float(np.mean(ddy)) * 1000.0 if ddy.size else 1000.0
 
     # ------------------------------------------------------------------ neutral facts
     @property
@@ -1436,11 +1548,6 @@ class Run(Source):
         return out
 
     # ------------------------------------------------------------------ misc
-    def ij(self, x, y):
-        """Nearest scalar-grid indices for a position in km."""
-        i = int(np.clip(np.rint((x - self.xh[0]) * 1000.0 / self.dx), 0, self.ni - 1))
-        j = int(np.clip(np.rint((y - self.yh[0]) * 1000.0 / self.dy), 0, self.nj - 1))
-        return i, j
 
 SCAN_POOL = 24  # files from which the first scan of a run goes to the reader processes
 

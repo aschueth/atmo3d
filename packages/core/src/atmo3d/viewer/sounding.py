@@ -200,7 +200,6 @@ class SoundingPanel:
                         return
                 self._schedule(partial(self._read_ahead, names, t))
             z = run.z * 1000.0
-            h = int(round(spec["avg"] * 1000.0 / run.dx / 2.0))
             items = []
             for n, (kind, where, tp) in enumerate(spec["points"]):
                 tt = t if tp is None else tp
@@ -211,10 +210,13 @@ class SoundingPanel:
                         continue
                     x, y = xy
                     i, j = run.ij(x, y)
-                    hi = hj = h
+                    # (cells of the box: the spacing where it is, a stretched grid's)
+                    dxl, dyl = run.spacing_at(x, y)
+                    hi = int(round(spec["avg"] / dxl / 2.0))
+                    hj = int(round(spec["avg"] / dyl / 2.0))
                     if len(where) == 4:  # area sounding: mean over the dragged box
-                        hi = int(round(where[2] * 500.0 / run.dx))
-                        hj = int(round(where[3] * 500.0 / run.dy))
+                        hi = int(round(where[2] / 2.0 / dxl))
+                        hj = int(round(where[3] / 2.0 / dyl))
                     i0, i1 = max(0, i - hi), min(run.ni, i + hi + 1)
                     j0, j1 = max(0, j - hj), min(run.nj, j + hj + 1)
                     boxes = {}

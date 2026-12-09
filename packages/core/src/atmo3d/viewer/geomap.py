@@ -26,7 +26,8 @@ GEO_KEYS = (("kinds", "geo_kinds"), ("color", "geo_color"), ("width", "geo_width
 # lat, lon of the hovered x, y: bilinear in a table of the projection over the domain
 # (the formatter of every "$x": "$x{lonlat}" gives lat, lon, any other format x)
 LONLAT_JS = """
-if (format !== "lonlat") return value.toFixed(1);
+if (format !== "lonlat")  // (as many decimals as the format's: "0.0000")
+  return value.toFixed(((format || "").split(".")[1] || "0").length);
 const n = t.n, fx = (special_vars.x - t.x0) / (t.x1 - t.x0) * (n - 1),
       fy = (special_vars.y - t.y0) / (t.y1 - t.y0) * (n - 1);
 if (!(fx >= 0 && fx <= n - 1 && fy >= 0 && fy <= n - 1)) return "";

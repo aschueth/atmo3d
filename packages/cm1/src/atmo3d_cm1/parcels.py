@@ -887,7 +887,8 @@ def period(run):
     py = int(nml.get("sbc", 0)) == 1 and int(nml.get("nbc", 0)) == 1
     if not (px or py):
         return None
-    return (run.ni * run.dx / 1000.0 if px else None, run.nj * run.dy / 1000.0 if py else None)
+    ex, ey = run.x_edges, run.y_edges  # (edge to edge: a stretched grid's too)
+    return (float(ex[-1] - ex[0]) if px else None, float(ey[-1] - ey[0]) if py else None)
 
 
 def at_time(pf, a, t, interp=True, per=None, axis=None):

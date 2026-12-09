@@ -220,12 +220,15 @@ def _in_parts(run):
 
 def _box(run, p, mh, mv):
     """(K1, J0, J1, I0, I1) around points p (n, 3) km, mh km sideways and mv km up."""
-    fi, fj = _fij(run, p[:, 0], p[:, 1])
-    mi, mj = mh / (run.dx / 1000.0), mh / (run.dy / 1000.0)
-    I0 = int(np.clip(np.floor(np.nanmin(fi) - mi) - 1, 0, run.ni - 1))
-    I1 = int(np.clip(np.ceil(np.nanmax(fi) + mi) + 2, I0 + 1, run.ni))
-    J0 = int(np.clip(np.floor(np.nanmin(fj) - mj) - 1, 0, run.nj - 1))
-    J1 = int(np.clip(np.ceil(np.nanmax(fj) + mj) + 2, J0 + 1, run.nj))
+    # (mh km past the points, on the real xh / yh: a stretched grid's cells vary)
+    with np.errstate(invalid="ignore"):
+        x0, x1 = np.nanmin(p[:, 0]) - mh, np.nanmax(p[:, 0]) + mh
+        y0, y1 = np.nanmin(p[:, 1]) - mh, np.nanmax(p[:, 1]) + mh
+    (a0, a1), (b0, b1) = _fij(run, np.array([x0, x1]), np.array([y0, y1]))
+    I0 = int(np.clip(np.floor(a0) - 1, 0, run.ni - 1))
+    I1 = int(np.clip(np.ceil(a1) + 2, I0 + 1, run.ni))
+    J0 = int(np.clip(np.floor(b0) - 1, 0, run.nj - 1))
+    J1 = int(np.clip(np.ceil(b1) + 2, J0 + 1, run.nj))
     # (a terrain run's levels are at least z above sea level over ground at or above it)
     K1 = int(min(run.nk, np.searchsorted(run.z, np.nanmax(p[:, 2]) + mv, "right") + 2))
     return K1, J0, J1, I0, I1
@@ -241,6 +244,8 @@ def _bands(run, p, idx, mh, mv):
     K1 = _box(run, q, mh, mv)[0]
     budget = max(1, min(PART_BYTES, run.cache_bytes // 8))
     rows = budget // (2 * 4 * (NWINDS + bool(run.terrain)) * K1 * run.ni)
+    # (the margin's rows at the mean spacing: a guess only, as a parcel leaving its box
+    # is traced again in a wider one)
     core = max(4, int(rows - 2 * np.ceil(mh / (run.dy / 1000.0)) - 3))
     _, fj = _fij(run, q[:, 0], q[:, 1])
     band = np.floor(np.nan_to_num(fj) / core).astype(np.intp)

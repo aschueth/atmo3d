@@ -135,14 +135,16 @@ def locate(run, field, extras, x, y, opts, snap=True, whole=False):
     radius, smooth = opts["radius"], opts["smooth"]
     whole = whole or opts.get("whole", False)
     sgn = -1.0 if sense(opts) == "min" else 1.0
-    dxk = run.dx / 1000.0
+    # (cells of smooth km: the spacing where the search is, a stretched grid's local one)
+    dxk = min(run.dx_min, run.dy_min) / 1000.0 if whole else min(run.spacing_at(x, y))
     if whole:
         i0, i1, j0, j1 = 0, run.ni, 0, run.nj
     else:
-        i, j = run.ij(x, y)
-        r = int(np.ceil(radius / dxk))
-        i0, i1 = max(0, i - r), min(run.ni, i + r + 1)
-        j0, j1 = max(0, j - r), min(run.nj, j + r + 1)
+        i, j = run.ij(x, y)  # (the disc's box on the real xh / yh)
+        i0 = max(0, int(np.floor(float(run.fi(x - radius)))))
+        i1 = min(run.ni, int(np.ceil(float(run.fi(x + radius)))) + 1)
+        j0 = max(0, int(np.floor(float(run.fj(y - radius)))))
+        j1 = min(run.nj, int(np.ceil(float(run.fj(y + radius)))) + 1)
     if i0 >= i1 or j0 >= j1:
         return None
     sub = sgn * field[j0:j1, i0:i1]

@@ -454,7 +454,7 @@ class Widgets:
         return (f'<div class="cv-h" style="margin-top:14px">This run</div>'
                 f'<div class="cv-run"><b>{root}</b><br>{run.model_label}{part} · '
                 + (f'{run.ni}×{run.nj}×{run.nk} · '
-                   f'Δx {run.dx:.0f} m · {len(run.times)} times · domain motion '
+                   f'Δx {run.spacing_label} · {len(run.times)} times · domain motion '
                    f'({run.umove:g}, {run.vmove:g}) m/s' if run.grid else
                    f'{run.size_label} · {len(run.times)} times')
                 + (f'<br><span style="opacity:0.8">{run.note}</span>' if run.note else '')

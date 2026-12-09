@@ -131,4 +131,6 @@ def _about(shell, r, used, names):
     except Exception as e:  # noqa: BLE001
         return f'<span style="color:#f87171">{html.escape(str(e))}</span>'
     return (f"{len(run.times)} outputs, {run.times[0] / 60:g}–{run.times[-1] / 60:g} min · "
-            f"{run.ni}×{run.nj}×{run.nk}, dx {run.dx:g} m · {where}")
+            f"{run.ni}×{run.nj}×{run.nk}, dx "
+            f"{run.spacing_label if getattr(run, 'stretched', False) else f'{run.dx:g} m'}"
+            f" · {where}")

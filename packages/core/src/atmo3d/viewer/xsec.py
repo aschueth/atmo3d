@@ -23,8 +23,8 @@ from ..theme import ACCENT, BG, GROUND, MUTED
 from .layers import Layer, minus_spec
 from .mapview import IMAGE
 from .numinput import FloatInput
-from .ui import (EMPTY_LINES, EMPTY_VEC, _cbar_label, _html, fill_mappers, log_button,
-                 put_mapper, show_log, style_fig)
+from .ui import (EMPTY_LINES, EMPTY_VEC, _cbar_label, _html, fill_mappers, km_format,
+                 log_button, put_mapper, show_log, style_fig)
 from .fieldmenu import FieldSelect
 
 # a section pixel's value: a log fill's image holds log10 of the values, a symlog
@@ -87,7 +87,8 @@ class SectionPanel:
         fig.add_layout(self.xs_cbar, "right")
         self.xs_cbar_label = _cbar_label(fig)
         self.xs_fill_g = dict(mapper=self.xs_mapper, **fm, cbar=self.xs_cbar)
-        fig.add_tools(HoverTool(renderers=[r], tooltips=[("s, z", "$x{0.0} km, $y{0.00} km"),
+        km = km_format(self.run)  # (along the section: to a tenth of the finest cells)
+        fig.add_tools(HoverTool(renderers=[r], tooltips=[("s, z", f"$x{{{km}}} km, $y{{0.00}} km"),
                                                           ("value", "@image{custom}")],
                                 formatters={"@image": CustomJSHover(args=dict(src=self.xs_img),
                                                                     code=XS_VALUE_JS)}))

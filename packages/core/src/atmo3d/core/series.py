@@ -154,13 +154,12 @@ def column_weights(Z, zkm):
 def region_at(run, recipe, center):
     """(i0, i1, j0, j1, mask or None, center or None) of the region at one time;
     None if a track region has no centre (or lies off the domain)."""
-    dxk, dyk = run.dx / 1000.0, run.dy / 1000.0
     reg = recipe["region"]
     if reg == "domain":
         return 0, run.ni, 0, run.nj, None, None
 
-    def idx(x, y):
-        return ((x - run.xh[0]) / dxk, (y - run.yh[0]) / dyk)
+    def idx(x, y):  # (fractional indices on the real xh / yh: a stretched grid's too)
+        return float(run.fi(x)), float(run.fj(y))
 
     if reg == "box":
         x0, x1, y0, y1 = recipe["box"]
@@ -173,10 +172,10 @@ def region_at(run, recipe, center):
         return None
     cx, cy = center[0] + recipe["offset"][0], center[1] + recipe["offset"][1]
     R = recipe["radius"]
-    a, b = idx(cx, cy)
-    ri, rj = int(np.ceil(R / dxk)), int(np.ceil(R / dyk))
-    i0, i1 = max(0, int(np.floor(a)) - ri), min(run.ni, int(np.ceil(a)) + ri + 1)
-    j0, j1 = max(0, int(np.floor(b)) - rj), min(run.nj, int(np.ceil(b)) + rj + 1)
+    a0, b0 = idx(cx - R, cy - R)  # (the disc's box; the mask cuts the disc)
+    a1, b1 = idx(cx + R, cy + R)
+    i0, i1 = max(0, int(np.floor(a0))), min(run.ni, int(np.ceil(a1)) + 1)
+    j0, j1 = max(0, int(np.floor(b0))), min(run.nj, int(np.ceil(b1)) + 1)
     if i0 >= i1 or j0 >= j1:
         return None
     X, Y = np.meshgrid(run.xh[i0:i1], run.yh[j0:j1])
@@ -514,7 +513,8 @@ def empty(run, recipe, label="", units=""):
         perturbations=f"perturbations (′) are relative to the {run.model_label} base state "
                       f"({', '.join(n for n in run.catalog.names(('theta0', 'qv0', 'pres0')) if n)}"
                       " in the output)",
-        grid=f"dx = {run.dx:g} m; x/y on the model grid, which moves with "
+        grid=f"dx = {run.spacing_label if getattr(run, 'stretched', False) else f'{run.dx:g} m'}"
+             f"; x/y on the model grid, which moves with "
              f"(umove, vmove) = ({run.umove:g}, {run.vmove:g}) m/s",
         created=_time.strftime("%Y-%m-%d %H:%M:%S"))
     return ds

@@ -45,7 +45,9 @@ def window(run, red, ts):
 def shifts(run, red, ts, tp, centers=None):
     """{t: (di, dj)} grid cells from where a point of output tp is to where it is at
     output t, for each t of ts: with the ground (swaths) or with the storm (composite,
-    centers {t: (x, y)} km; outputs without a centre are left out)."""
+    centers {t: (x, y)} km; outputs without a centre are left out).  On a stretched grid
+    a shift in km is not one in cells everywhere: the cells at the storm's centre at tp
+    (composite) or at the domain's centre (swaths) count."""
     out = {}
     if red["op"] == "composite":
         c0 = (centers or {}).get(tp)
@@ -54,13 +56,20 @@ def shifts(run, red, ts, tp, centers=None):
         for t in ts:
             c = centers.get(t)
             if c is not None:
-                out[t] = (int(round((c[0] - c0[0]) * 1000.0 / run.dx)),
-                          int(round((c[1] - c0[1]) * 1000.0 / run.dy)))
+                out[t] = _cells(run, c0, (c[0] - c0[0], c[1] - c0[1]))
         return out
+    mid = (0.5 * (float(run.xh[0]) + float(run.xh[-1])),
+           0.5 * (float(run.yh[0]) + float(run.yh[-1])))
     for t in ts:
         dt = float(run.times[tp]) - float(run.times[t])
-        out[t] = (int(round(run.umove * dt / run.dx)), int(round(run.vmove * dt / run.dy)))
+        out[t] = _cells(run, mid, (run.umove * dt / 1000.0, run.vmove * dt / 1000.0))
     return out
+
+
+def _cells(run, at, d):
+    """(di, dj) whole cells of a shift d (km) from point `at` (km)."""
+    return (int(round(float(run.fi(at[0] + d[0]) - run.fi(at[0])))),
+            int(round(float(run.fj(at[1] + d[1]) - run.fj(at[1])))))
 
 
 def shifted(a, di, dj):

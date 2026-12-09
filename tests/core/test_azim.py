@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from atmo3d.core import azim
+from atmo3d.core.run import GridPositions
 from atmo3d.figures import draw as figdraw
 
 
@@ -26,11 +27,15 @@ class _Fields(dict):
         return True
 
 
+class _Grid(GridPositions, SimpleNamespace):
+    """A run's grid: xh, yh and what GridPositions gives."""
+
+
 @pytest.fixture(scope="module")
 def grid():
     """A 1 km grid, 81 x 81 columns centred on (0, 0), 5 levels from 0.25 km."""
     x = np.arange(-40.0, 40.5, 1.0)
-    run = SimpleNamespace(xh=x, yh=x.copy(), z=np.arange(5) * 0.5 + 0.25, dx=1000.0,
+    run = _Grid(xh=x, yh=x.copy(), z=np.arange(5) * 0.5 + 0.25, dx=1000.0,
                           dy=1000.0, ni=x.size, nj=x.size, times=[0.0, 60.0],
                           terrain=False)
     X, Y = np.meshgrid(run.xh, run.yh)

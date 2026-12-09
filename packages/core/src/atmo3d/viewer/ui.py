@@ -232,6 +232,15 @@ def show_log(btn, fill):
         btn.css_classes = cls
 
 
+def km_format(run):
+    """The hover's format of a position in km: 0.1 km, or to a tenth of the finest cells
+    on a finer grid (2 m cells: "0.0000")."""
+    dx = min(getattr(run, "dx_min", 1e3), getattr(run, "dy_min", 1e3)) if run.grid else 1e3
+    if dx >= 100.0:
+        return "0.0"
+    return "0." + "0" * (math.ceil(-math.log10(dx / 1000.0)) + 1)
+
+
 def _cbar_label(fig):
     """Colorbar label outside the bar: vertical, centred, reading bottom to top
     (matplotlib style).  A tick-less axis to the right of the colorbar, since its

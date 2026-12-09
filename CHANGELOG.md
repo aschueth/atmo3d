@@ -5,6 +5,13 @@ has a matching git tag.
 
 ## Unreleased
 
+- **Fix**: runs on a **stretched horizontal grid** (CM1's `stretch_x` / `stretch_y`) are
+  placed by their real grid coordinates, not a mean spacing. Zooming in on the map showed
+  only a small box around the middle of the view; clicked soundings, cross-sections, the
+  3D view, streamlines and parcels, time-series and azimuthal regions, tracking and swath
+  shifts looked up cells away from where they are. The map draws a stretched window on
+  even pixels, each showing the cell it lies in, and the run's spacing reads as a range
+  (e.g. "250–7000 m (stretched)").
 - **Log colour scale**: a **log** button under the colorbar of the map and of the
   cross-section switches its fill to a logarithmic scale (click again for linear). With
   Auto range on, the scale runs up to the decade above the largest value shown (37 → 100)

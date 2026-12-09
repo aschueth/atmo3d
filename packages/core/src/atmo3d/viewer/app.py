@@ -75,9 +75,8 @@ class BaseViewer(Widgets, MapLayers, MapView, MapLines, Layout, Events, Sounding
         self._hold = False
         self._drag_shift = False  # Shift held when the last map drag started
         if run.grid:  # (to the outer cells' edges)
-            dxk, dyk = run.dx / 1000.0, run.dy / 1000.0
-            self.extent = (run.xh[0] - dxk / 2, run.xh[-1] + dxk / 2,
-                           run.yh[0] - dyk / 2, run.yh[-1] + dyk / 2)
+            ex, ey = run.x_edges, run.y_edges
+            self.extent = (float(ex[0]), float(ex[-1]), float(ey[0]), float(ey[-1]))
         else:
             self.extent = tuple(run.extent)
         self.view = self.extent

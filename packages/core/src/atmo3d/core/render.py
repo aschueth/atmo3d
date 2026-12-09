@@ -35,11 +35,11 @@ def view_window(run, view, maxpix):
     if not run.grid:
         return run.map_window(view, maxpix)
     x0, x1, y0, y1 = view
-    dxk, dyk = run.dx / 1000.0, run.dy / 1000.0
-    i0 = max(0, int(math.floor((x0 - run.xh[0]) / dxk)) - 2)
-    i1 = min(run.ni, int(math.ceil((x1 - run.xh[0]) / dxk)) + 3)
-    j0 = max(0, int(math.floor((y0 - run.yh[0]) / dyk)) - 2)
-    j1 = min(run.nj, int(math.ceil((y1 - run.yh[0]) / dyk)) + 3)
+    # (on the real xh / yh: a stretched grid's cells are not dx apart)
+    i0 = max(0, int(math.floor(float(run.fi(x0)))) - 2)
+    i1 = min(run.ni, int(math.ceil(float(run.fi(x1)))) + 3)
+    j0 = max(0, int(math.floor(float(run.fj(y0)))) - 2)
+    j1 = min(run.nj, int(math.ceil(float(run.fj(y1)))) + 3)
     if i1 - i0 < 2 or j1 - j0 < 2:
         i0, i1, j0, j1 = 0, run.ni, 0, run.nj
     s = max(1, int(math.ceil(max(i1 - i0, j1 - j0) / maxpix)))
@@ -53,7 +53,55 @@ def _crop(run, a, win):
     return run.xh[i0:i1:s], run.yh[j0:j1:s], a[j0:j1:s, i0:i1:s]
 
 
-def image_data(x, y, a):
+def _crop_edges(run, win):
+    """(x edges, y edges) km of the window's cells at full resolution (stride 1: the
+    run's own faces, xf / yf, which on a stretched grid are not halfway between the
+    points); None at a stride, whose pixels stand for several cells each."""
+    i0, i1, j0, j1, s = win
+    if s != 1 or not getattr(run, "stretched", False):
+        return None
+    return run.x_edges[i0:i1 + 1], run.y_edges[j0:j1 + 1]
+
+
+IMAGE_MAX = 2048  # (a stretched grid's image, made uniform: at most this many pixels a side)
+
+
+def _uniform(c):
+    """Whether points c are evenly spaced (to 0.1 %)."""
+    d = np.diff(np.asarray(c, np.float64))
+    return d.size < 2 or float(np.ptp(d)) <= 1e-3 * abs(float(np.mean(d)))
+
+
+def _even_axis(c, e=None):
+    """(pixel centres, index of the point each shows) of points c (increasing) made
+    even: an image's pixels are all one size, so a stretched grid's cells are drawn as
+    the pixels of an even grid over their edges, each showing the cell it lies in (as
+    pcolormesh shows them), fine enough for the finest cell, IMAGE_MAX at most.  e: the
+    cells' edges (len(c) + 1: a run's faces); else halfway between the points."""
+    c = np.asarray(c, np.float64)
+    if e is None:
+        mid = 0.5 * (c[1:] + c[:-1])
+        e = np.concatenate(([c[0] - (mid[0] - c[0])], mid, [c[-1] + (c[-1] - mid[-1])]))
+    e = np.asarray(e, np.float64)
+    fine = float(np.min(np.diff(e)))
+    n = int(min(IMAGE_MAX, max(c.size, math.ceil((e[-1] - e[0]) / fine))))
+    centres = e[0] + (np.arange(n) + 0.5) * (e[-1] - e[0]) / n
+    return centres, np.clip(np.searchsorted(e, centres, "right") - 1, 0, c.size - 1)
+
+
+def image_data(x, y, a, edges=None):
+    """An image of a on points x, y (km): pixel x, y, dw, dh from the points; points not
+    evenly spaced (a stretched grid) resampled onto even pixels first (_even_axis), on
+    their cells' edges when given (edges: (x edges, y edges), a run's faces)."""
+    x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+    a = np.asarray(a)
+    xe, ye = edges or (None, None)
+    if not _uniform(x if xe is None else xe):
+        x, ix = _even_axis(x, xe)
+        a = a[:, ix]
+    if not _uniform(y if ye is None else ye):
+        y, iy = _even_axis(y, ye)
+        a = a[iy]
     dx = (x[1] - x[0]) if x.size > 1 else 1.0
     dy = (y[1] - y[0]) if y.size > 1 else 1.0
     return dict(image=[np.ascontiguousarray(a, dtype=np.float32)],
@@ -64,12 +112,12 @@ def image_data(x, y, a):
 CODE_MAX = 65535  # image codes: 0 = no value, 1..65535 = lo..hi
 
 
-def image_codes(x, y, a, lo, hi, log=False):
+def image_codes(x, y, a, lo, hi, log=False, edges=None):
     """image_data with the values as uint16 codes between lo and hi (half the bytes of
     float32; the browser maps the codes, the hover decodes them): lo/hi ride along.
     log: the codes even in log10 of the value (lo, hi > 0; values <= 0: no value)."""
-    out = image_data(x, y, a)
-    a = np.asarray(a, np.float32)
+    out = image_data(x, y, a, edges)  # (a stretched grid's: on even pixels)
+    a = np.asarray(out["image"][0], np.float32)
     if log:
         with np.errstate(divide="ignore", invalid="ignore"):
             a = np.where(a > 0, np.log10(a), np.nan)
@@ -210,7 +258,7 @@ def _map_fill(F, f, t, win, fstorm):
     if hi <= lo:
         hi = lo + 1e-6
     x, y, ac = _crop(F.run, a, win)
-    return fill_bands(x, y, ac, lo, hi, f, codes=True)
+    return fill_bands(x, y, ac, lo, hi, f, codes=True, edges=_crop_edges(F.run, win))
 
 
 def _map_fill_native(F, f, t, win, m, fstorm):
@@ -274,21 +322,21 @@ def log_scale(a, auto, lo, hi):
     return (*log_range(a), None)
 
 
-def fill_bands(x, y, a, lo, hi, f, codes=False):
+def fill_bands(x, y, a, lo, hi, f, codes=False, edges=None):
     """A fill (map or cross-section) as an image or filled-contour bands from lo to hi.
     f: style, nlev, cmap, rev, clip (values outside lo..hi left uncoloured), log (a log
     scale, log_scale: a plain one, values <= 0 uncoloured; with negative values a symlog
     one, "symlog" its linthresh).  codes: the image as uint16 codes (image_codes), not
     float32 values.  lo, hi: the range in values; mlo, mhi: on the fill's scale (log10 of
     lo, hi; their symlog values), the range of the bands' "val" and of a float image's
-    values (in those terms too), for a linear mapper."""
+    values (in those terms too), for a linear mapper.  edges: the cells' (image_data)."""
     clip = f.get("clip", False)
     log, sl = bool(f.get("log")), None
     if log:
         lo, hi, sl = log_scale(a, f.get("auto"), lo, hi)
         if sl:  # (symlog: a linear fill of the symlog values, lo / hi said in values)
             fill = _linear_bands(x, y, symlog(a, sl), float(symlog(lo, sl)),
-                                 float(symlog(hi, sl)), f, codes, clip)
+                                 float(symlog(hi, sl)), f, codes, clip, edges)
             fill.update(lo=lo, hi=hi, symlog=sl)  # (mlo, mhi: the symlog values')
             if fill["style"] == "contourf":
                 fill["levels"] = unsymlog(fill["levels"], sl)
@@ -311,20 +359,20 @@ def fill_bands(x, y, a, lo, hi, f, codes=False):
         if clip:
             a = np.where((a >= lo) & (a <= hi), a, np.nan)
         if codes:
-            fill.update(image=image_codes(x, y, a, lo, hi, log))
+            fill.update(image=image_codes(x, y, a, lo, hi, log, edges))
         elif log:  # (a float image: log10 of its values, for the linear glyph mapper)
             with np.errstate(divide="ignore", invalid="ignore"):
-                fill.update(image=dict(image_data(x, y, np.where(a > 0, np.log10(a), np.nan)),
-                                       log=[True]))
+                la = np.where(a > 0, np.log10(a), np.nan)
+            fill.update(image=dict(image_data(x, y, la, edges), log=[True]))
         else:
-            fill.update(image=image_data(x, y, a))
+            fill.update(image=image_data(x, y, a, edges))
     fill["palette"] = fill_palette(fill)
     return fill
 
 
-def _linear_bands(x, y, a, lo, hi, f, codes, clip):
+def _linear_bands(x, y, a, lo, hi, f, codes, clip, edges=None):
     """fill_bands on a linear scale (a symlog's: of its symlog values)."""
-    return fill_bands(x, y, a, lo, hi, dict(f, log=False, clip=clip), codes)
+    return fill_bands(x, y, a, lo, hi, dict(f, log=False, clip=clip), codes, edges)
 
 
 def _map_vectors(F, o, t, win, storm):
@@ -456,12 +504,12 @@ def section_coords(run, A, B, max_pts=1200):
         return run.section_points(A, B, max_pts)
     (xa, ya), (xb, yb) = A, B
     L = math.hypot(xb - xa, yb - ya)
-    n = int(min(max_pts, max(2, math.ceil(L / (run.dx / 1000.0)) + 1)))
+    # (as fine as the finest cells: a stretched grid's are where its storm is)
+    n = int(min(max_pts, max(2, math.ceil(L / (min(run.dx_min, run.dy_min) / 1000.0)) + 1)))
     s = np.linspace(0.0, L, n)
     xp = xa + (xb - xa) * s / max(L, 1e-9)
     yp = ya + (yb - ya) * s / max(L, 1e-9)
-    fi = (xp - run.xh[0]) / (run.dx / 1000.0)
-    fj = (yp - run.yh[0]) / (run.dy / 1000.0)
+    fi, fj = run.fi(xp), run.fj(yp)
     return s, fi, fj, ((xb - xa) / max(L, 1e-9), (yb - ya) / max(L, 1e-9))
 
 

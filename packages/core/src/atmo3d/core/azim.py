@@ -69,9 +69,15 @@ def bearing(u, v):
     return float(np.degrees(np.arctan2(u, v)) % 360.0) if np.hypot(u, v) > 0.1 else 0.0
 
 
+MAX_BINS = 500  # (a default bin width's radius bins at most: a stretched grid's 2 m cells)
+
+
 def bins(run, recipe):
     """(bin width km, number of radius bins) of a recipe."""
-    dr = recipe.get("dr") or run.dx / 1000.0
+    dr = recipe.get("dr")
+    if not dr:  # (the grid spacing; a stretched grid's finest, MAX_BINS at most)
+        dr = run.dx / 1000.0 if not getattr(run, "stretched", False) else \
+            max(min(run.dx_min, run.dy_min) / 1000.0, recipe["rmax"] / MAX_BINS)
     return dr, max(1, int(np.ceil(recipe["rmax"] / dr - 1e-6)))
 
 
@@ -86,12 +92,12 @@ def at_time(run, F, recipe, t, center, ref, storm=None):
         raise ValueError("an azimuthal mean needs a 3D field")
     ks = ser.mean_levels(run, r)
     dr, nr = bins(run, r)
-    dxk, dyk = run.dx / 1000.0, run.dy / 1000.0
     cx, cy = center
-    a, b = (cx - run.xh[0]) / dxk, (cy - run.yh[0]) / dyk
-    ri, rj = int(np.ceil(r["rmax"] / dxk)) + 1, int(np.ceil(r["rmax"] / dyk)) + 1
-    i0, i1 = max(0, int(np.floor(a)) - ri), min(run.ni, int(np.ceil(a)) + ri + 1)
-    j0, j1 = max(0, int(np.floor(b)) - rj), min(run.nj, int(np.ceil(b)) + rj + 1)
+    R = r["rmax"]  # (the rings' box, on the real xh / yh: a stretched grid's too)
+    a0, a1 = (float(run.fi(cx + d)) for d in (-R, R))
+    b0, b1 = (float(run.fj(cy + d)) for d in (-R, R))
+    i0, i1 = max(0, int(np.floor(a0)) - 1), min(run.ni, int(np.ceil(a1)) + 2)
+    j0, j1 = max(0, int(np.floor(b0)) - 1), min(run.nj, int(np.ceil(b1)) + 2)
     if i0 >= i1 or j0 >= j1:
         raise ValueError("the centre is off the domain")
     # the field's volume where it fits the 3D cache; else only the box of the rings
