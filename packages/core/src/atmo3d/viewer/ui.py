@@ -9,8 +9,12 @@ from functools import partial
 import numpy as np
 import panel as pn
 import param
-from bokeh.models import FixedTicker, LinearAxis
+import math
 
+from bokeh.models import (CustomJSTickFormatter, FixedTicker, LinearAxis, LinearColorMapper,
+                          LogColorMapper)
+
+from ..core.render import symlog
 from ..core.vectors import FRAME_SHORT  # noqa: F401  (re-exported)
 from ..theme import BG, CSS, FIGURE, GRID, MUTED, PANEL, TEXT, TOOLBAR
 from . import panels
@@ -120,6 +124,112 @@ xr.setv({bounds: bx, reset_start: bx[0], start: cx - hx, end: cx + hx});
 if (first) xr.tags = [...xr.tags, 'fitted'];
 xr.reset_end = bx[1];  // last: the server re-renders on this change
 """
+
+
+def fill_mappers():
+    """A fill's glyph_mapper: the one its image and bands keep (a linear one of the values
+    on the fill's scale, render.fill_bands' mlo..mhi: Bokeh's image glyph follows only the
+    mapper it was drawn with).  Its colorbar has its own (put_mapper)."""
+    return dict(glyph_mapper=LinearColorMapper(palette=["#000000"], low=0, high=1,
+                                               nan_color="#00000000"))
+
+
+def log_ticks(lo, hi):
+    """A log colorbar's ticks: each power of ten from lo to hi, and 2 and 5 times it over
+    three decades or fewer (Bokeh's own ticks label 1..9 there, not the ends)."""
+    k0, k1 = math.floor(math.log10(lo) + 1e-9), math.ceil(math.log10(hi) - 1e-9)
+    ms = (1, 2, 5) if k1 - k0 <= 3 else (1,)
+    ticks = [m * 10.0 ** k for k in range(k0, k1 + 1) for m in ms]
+    return [t for t in ticks if lo * (1 - 1e-9) <= t <= hi * (1 + 1e-9)]
+
+
+def symlog_ticks(lo, hi, c):
+    """A symlog colorbar's ticks, at their symlog values (render.symlog): 0 and each power
+    of ten from c out to lo and hi, either side."""
+    k0, k1 = round(math.log10(c)), math.ceil(math.log10(max(abs(lo), abs(hi))) - 1e-9)
+    vs = [0.0] + [s * 10.0 ** k for k in range(k0, k1 + 1) for s in (-1, 1)]
+    eps = 1e-9 * max(abs(lo), abs(hi))
+    vs = sorted(v for v in vs if lo - eps <= v <= hi + eps)
+    return [float(t) for t in symlog(vs, c)]
+
+
+# a log or symlog colorbar's labels: short (100, 0.5, 1e-05); a symlog one's ticks (symlog
+# values, c its linthresh) as the values they stand for
+LOG_LABEL_JS = """
+const a = Math.abs(tick), s = tick < 0 ? "-" : ""
+const v = c > 0 ? (a <= 1 ? a * c : c * Math.pow(10, a - 1)) : a
+if (v === 0 || (c > 0 && a < 1e-9)) return "0"
+const r = Number(v.toPrecision(3))
+return s + ((r >= 1e4 || r < 1e-3) ? r.toExponential(0) : String(r))
+"""
+
+
+def put_mapper(g, fill):
+    """Fill result `fill` (render.fill_bands) on a fill's glyphs g (fill_mappers): its image
+    and bands' g["glyph_mapper"] takes its palette and its range on its scale (mlo..mhi),
+    and its colorbar g["cbar"] the scale.  Linear: g["mapper"], changed in place.  Log or
+    symlog: a new mapper whenever the bar changes, its ticks and labels set first (Bokeh's
+    ColorBarView follows in place only the mapper and ticker it was first drawn with; a new
+    mapper rebuilds it with what the model has then)."""
+    sl, log = fill.get("symlog"), fill.get("log")
+    g["glyph_mapper"].update(palette=fill["palette"], low=fill["mlo"], high=fill["mhi"])
+    cb = g["cbar"]
+    if not (sl or log):
+        g["mapper"].update(palette=fill["palette"], low=fill["lo"], high=fill["hi"])
+        cb.ticker, cb.formatter = "auto", "auto"
+        if cb.color_mapper is not g["mapper"]:
+            cb.color_mapper = g["mapper"]
+        g.pop("shown", None)
+        return
+    lo, hi = (fill["mlo"], fill["mhi"]) if sl else (fill["lo"], fill["hi"])
+    ticks = symlog_ticks(fill["lo"], fill["hi"], sl) if sl else log_ticks(lo, hi)
+    shown = (sl, lo, hi, tuple(ticks), tuple(fill["palette"]))
+    if g.get("shown") == shown and cb.color_mapper is not g["mapper"]:
+        return
+    cb.ticker = FixedTicker(ticks=ticks)
+    # (symlog: a linear bar of symlog values, labelled in values)
+    cb.formatter = CustomJSTickFormatter(args=dict(c=sl or 0.0), code=LOG_LABEL_JS)
+    cb.color_mapper = (LinearColorMapper if sl else LogColorMapper)(
+        palette=fill["palette"], low=lo, high=hi, nan_color="#00000000")
+    g["shown"] = shown
+
+
+# the log button: small, in the figure's colours; cyan when on
+LOG_BTN = """
+.bk-btn { font-size: 11px !important; padding: 0 4px !important; min-height: 0 !important;
+          color: #94a3b8 !important; background-color: rgba(17,23,35,.85) !important;
+          border: 1px solid rgba(148,163,184,.3) !important; box-shadow: none !important; }
+.bk-btn:hover { color: #e2e8f0 !important; }
+:host(.cv-on) .bk-btn { color: #a5f3fc !important; background-color: rgba(34,211,238,.18) !important;
+                        border-color: rgba(34,211,238,.6) !important; }
+"""
+
+
+def log_button(layer):
+    """The log button under a figure's colorbar (placed absolutely in a relative box): a
+    click turns layer()'s Scale (a viewer Layer: its Style drawer shows it) the other way.
+    show_log lights it as drawn."""
+    btn = pn.widgets.Button(
+        name="log", width=44, height=24, margin=0, button_type="light",
+        description="Log colour scale: Auto range up to the decade above the largest value "
+                    "(the Style drawer's Scale)",
+        stylesheets=[LOG_BTN], styles={"position": "absolute", "right": "6px",
+                                       "bottom": "6px", "z-index": "10"})
+
+    def flip(ev=None):
+        o = layer()
+        o.drawer.put("scale", "linear" if o.lay.get("scale") == "log" else "log")
+    btn.on_click(flip)
+    btn.flip = flip  # (for tests)
+    return btn
+
+
+def show_log(btn, fill):
+    """Log button btn lit (cyan) or not: the scale fill (render.fill_bands) was drawn with
+    (a session put back too)."""
+    cls = ["cv-on"] if fill.get("log") or fill.get("symlog") else []
+    if btn.css_classes != cls:
+        btn.css_classes = cls
 
 
 def _cbar_label(fig):

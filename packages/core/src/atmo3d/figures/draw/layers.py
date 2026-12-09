@@ -3,19 +3,21 @@
 import numpy as np
 import matplotlib
 from matplotlib.collections import LineCollection
-from matplotlib.colors import LogNorm, Normalize
+from matplotlib.colors import LogNorm, Normalize, SymLogNorm
 from matplotlib.patches import Circle, Rectangle
 from matplotlib.ticker import MultipleLocator
 from matplotlib.transforms import Bbox
 
-from .base import ENTRIES, colormap, _bounds, _steps, _norm, _levels, _cell, _key_layer
+from .base import (ENTRIES, colormap, _bounds, _steps, _norm, _levels, _cell, _key_layer,
+                   _symlog)
 from .v2 import block_view, _panel_layers
 
 def _fill(ax, x, y, a, lay):
     a = np.array(a, dtype=float)
     if lay.get("mask_below") is not None and lay["mask_below"] != "":
         a[a <= float(lay["mask_below"])] = np.nan
-    lo, hi = (None, None) if lay.get("scale") == "log" else _bounds(lay)
+    sl = _symlog(lay)
+    lo, hi = (None, None) if lay.get("scale") == "log" and not sl else _bounds(lay)
     cm = colormap(lay["cmap"], lay.get("reverse", False), lay.get("white_first", False), lo, hi)
     alpha = float(lay.get("alpha", 1.0))
     alpha = alpha if alpha < 1.0 else None  # (opaque: matplotlib's plain path)
@@ -23,7 +25,9 @@ def _fill(ax, x, y, a, lay):
         n = int(lay.get("nlevels") or 20)
         lv = _steps(lay, n)
         return ax.contourf(x, y, a, lv, cmap=cm, extend=lay.get("extend", "neither"),
-                           norm=LogNorm(lv[0], lv[-1]) if lay.get("scale") == "log" else None,
+                           norm=SymLogNorm(sl, linscale=1.0, vmin=lv[0], vmax=lv[-1], base=10)
+                           if sl else LogNorm(lv[0], lv[-1]) if lay.get("scale") == "log"
+                           else None,
                            alpha=alpha)
     # rasterized: a PDF / SVG keeps text and lines as vectors but the field as pixels
     return ax.pcolormesh(x, y, a, cmap=cm, norm=_norm(lay, cm), shading="nearest",

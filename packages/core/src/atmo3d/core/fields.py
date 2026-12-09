@@ -50,23 +50,27 @@ DIVERGING = {"BrBG", "PiYG", "PRGn", "PuOr", "RdBu", "RdGy", "RdYlBu", "RdYlGn",
              "cmo.tarn"}
 
 
-def zero_window(name, lo=None, hi=None):
+def zero_window(name, lo=None, hi=None, log=False):
     """(start, stop) of the part of colormap `name` that keeps its middle on 0 over
     lo..hi: -2..6 on RdBu uses 0.33..1 (the colours of -6..6, cut at -2).  (0, 1) when
-    the map is not diverging or lo..hi does not cross 0."""
+    the map is not diverging or lo..hi does not cross 0.  log: a log scale (positive
+    values only): a diverging map's positive half, 0.5..1."""
     base = name[:-2] if name.endswith("_r") else name
+    if log and base in DIVERGING:
+        return 0.5, 1.0
     if base not in DIVERGING or lo is None or hi is None or not lo < 0 < hi:
         return 0.0, 1.0
     m = 2.0 * max(-lo, hi)
     return 0.5 + lo / m, 0.5 + hi / m
 
 
-def palette(name, n=256, reverse=False, lo=None, hi=None):
-    """n colours of colormap `name`; given lo / hi, a diverging map stays white at 0."""
+def palette(name, n=256, reverse=False, lo=None, hi=None, log=False):
+    """n colours of colormap `name`; given lo / hi, a diverging map stays white at 0 (log:
+    zero_window's)."""
     if name == "reflectivity":
         pal = _reflectivity(n)
         return pal[::-1] if reverse else pal
-    a, b = zero_window(name, lo, hi)
+    a, b = zero_window(name, lo, hi, log)
     p = np.linspace(a, b, n)
     cmap = matplotlib.colormaps[name]
     return [mcolors.to_hex(c) for c in cmap(1.0 - p if reverse else p)]

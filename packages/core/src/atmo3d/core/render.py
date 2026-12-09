@@ -12,6 +12,7 @@ from scipy.ndimage import map_coordinates
 
 from . import vectors as vectors_mod
 from .fields import finite_sample, palette
+from ..figures.draw.base import SYMLOG_DECADES, symlog, symlog_thresh, unsymlog  # noqa: F401
 
 
 # ------------------------------------------------------------ helpers
@@ -63,22 +64,38 @@ def image_data(x, y, a):
 CODE_MAX = 65535  # image codes: 0 = no value, 1..65535 = lo..hi
 
 
-def image_codes(x, y, a, lo, hi):
+def image_codes(x, y, a, lo, hi, log=False):
     """image_data with the values as uint16 codes between lo and hi (half the bytes of
-    float32; the browser maps the codes, the hover decodes them): lo/hi ride along."""
+    float32; the browser maps the codes, the hover decodes them): lo/hi ride along.
+    log: the codes even in log10 of the value (lo, hi > 0; values <= 0: no value)."""
     out = image_data(x, y, a)
-    c = np.clip((np.asarray(a, np.float32) - lo) / (hi - lo), 0.0, 1.0)
+    a = np.asarray(a, np.float32)
+    if log:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            a = np.where(a > 0, np.log10(a), np.nan)
+        c = np.clip((a - math.log10(lo)) / (math.log10(hi) - math.log10(lo)), 0.0, 1.0)
+    else:
+        c = np.clip((a - lo) / (hi - lo), 0.0, 1.0)
     c = np.rint(c * (CODE_MAX - 1)) + 1
     c = np.where(np.isfinite(a), c, 0)
     out["image"] = [np.ascontiguousarray(c, dtype=np.uint16)]
-    out.update(lo=[float(lo)], hi=[float(hi)])
+    out.update(lo=[float(lo)], hi=[float(hi)], log=[bool(log)])
     return out
 
 
 def decode_image(data):
-    """The values of an image made by image_codes (NaN where there is none)."""
+    """The values of an image made by image_codes (NaN where there is none; a symlog
+    fill's: its codes span its symlog values, data["symlog"] its linthresh)."""
     c = np.asarray(data["image"][0], np.float64)
-    v = data["lo"][0] + (c - 1) / (CODE_MAX - 1) * (data["hi"][0] - data["lo"][0])
+    lo, hi = data["lo"][0], data["hi"][0]
+    if data.get("log", [False])[0]:
+        lo, hi = math.log10(lo), math.log10(hi)
+        v = 10.0 ** (lo + (c - 1) / (CODE_MAX - 1) * (hi - lo))
+    else:
+        v = lo + (c - 1) / (CODE_MAX - 1) * (hi - lo)
+    sl = data.get("symlog", [0.0])[0]
+    if sl:
+        v = unsymlog(v, sl)
     return np.where(c > 0, v, np.nan)
 
 
@@ -172,11 +189,12 @@ def streamlines(x, y, u, v, density=1.2):
 
 # ------------------------------------------------------------ map
 def fill_palette(spec):
+    full = palette(spec["cmap"], 256, spec["rev"], spec["lo"], spec["hi"],
+                   bool(spec.get("log")))
     if spec["style"] == "contourf":
         n = max(len(spec["levels"]) - 1, 1)
-        full = palette(spec["cmap"], 256, spec["rev"], spec["lo"], spec["hi"])
         return [full[min(255, int((i + 0.5) * 256 / n))] for i in range(n)]  # band midpoints
-    return palette(spec["cmap"], 256, spec["rev"], spec["lo"], spec["hi"])
+    return full
 
 
 def _map_fill(F, f, t, win, fstorm):
@@ -214,21 +232,99 @@ def _map_fill_native(F, f, t, win, m, fstorm):
     return fill_bands(x, y, ac, lo, hi, f, codes=True)
 
 
+LOG_DECADES = 6  # (a log fill's auto range: at most this many decades below its top)
+
+
+def log_range(a):
+    """Auto range of a log fill: up to the decade above the largest positive value (its
+    ceiling: 37 -> 100, 0.02 -> 0.1), down to the decade below the 1st percentile of the
+    positive values, LOG_DECADES at most; (0.1, 1) without a positive value."""
+    a = np.asarray(a)
+    with np.errstate(invalid="ignore"):
+        pos = a[np.isfinite(a) & (a > 0)]
+    if pos.size == 0:
+        return (0.1, 1.0)
+    top = math.ceil(math.log10(float(pos.max())))
+    low = float(np.percentile(finite_sample(pos), 1.0))
+    bottom = min(max(math.floor(math.log10(low)), top - LOG_DECADES), top - 1)
+    return (10.0 ** bottom, 10.0 ** top)
+
+
+def log_bounds(lo, hi):
+    """A set range as a log fill takes it: hi > 0, 0 < lo < hi (else 3 decades below hi)."""
+    hi = hi if hi > 0 else 1.0
+    return (lo if 0 < lo < hi else hi * 1e-3), hi
+
+
+def log_scale(a, auto, lo, hi):
+    """(lo, hi, linthresh) of a fill on a log scale: linthresh None for a plain log scale
+    (log_range when auto, else log_bounds), or a symlog's when it has negative values: Auto
+    range, values below -linthresh (from the largest |value|), and then +-the decade
+    above it (-17..37 -> -100..100); a set range, a negative Min."""
+    if not auto:
+        return (lo, hi, symlog_thresh(lo, hi)) if lo < 0 < hi else (*log_bounds(lo, hi), None)
+    a = np.asarray(a)
+    fin = a[np.isfinite(a)]
+    if fin.size and fin.min() < 0:
+        top = max(-float(fin.min()), float(fin.max()))
+        c = symlog_thresh(0.0, top)
+        if -fin.min() > c:
+            t = c * 10.0 ** SYMLOG_DECADES
+            return -t, t, c
+    return (*log_range(a), None)
+
+
 def fill_bands(x, y, a, lo, hi, f, codes=False):
     """A fill (map or cross-section) as an image or filled-contour bands from lo to hi.
-    f: style, nlev, cmap, rev, clip (values outside lo..hi left uncoloured).
-    codes: the image as uint16 codes (image_codes), not float32 values."""
+    f: style, nlev, cmap, rev, clip (values outside lo..hi left uncoloured), log (a log
+    scale, log_scale: a plain one, values <= 0 uncoloured; with negative values a symlog
+    one, "symlog" its linthresh).  codes: the image as uint16 codes (image_codes), not
+    float32 values.  lo, hi: the range in values; mlo, mhi: on the fill's scale (log10 of
+    lo, hi; their symlog values), the range of the bands' "val" and of a float image's
+    values (in those terms too), for a linear mapper."""
     clip = f.get("clip", False)
-    fill = dict(style=f["style"], lo=lo, hi=hi, cmap=f["cmap"], rev=f["rev"])
+    log, sl = bool(f.get("log")), None
+    if log:
+        lo, hi, sl = log_scale(a, f.get("auto"), lo, hi)
+        if sl:  # (symlog: a linear fill of the symlog values, lo / hi said in values)
+            fill = _linear_bands(x, y, symlog(a, sl), float(symlog(lo, sl)),
+                                 float(symlog(hi, sl)), f, codes, clip)
+            fill.update(lo=lo, hi=hi, symlog=sl)  # (mlo, mhi: the symlog values')
+            if fill["style"] == "contourf":
+                fill["levels"] = unsymlog(fill["levels"], sl)
+            else:
+                fill["image"]["symlog"] = [sl]
+            return fill
+    fill = dict(style=f["style"], lo=lo, hi=hi, cmap=f["cmap"], rev=f["rev"], log=log,
+                mlo=math.log10(lo) if log else lo, mhi=math.log10(hi) if log else hi)
     if f["style"] == "contourf":
-        levels = np.linspace(lo, hi, max(int(f["nlev"]), 2) + 1)
-        fill.update(levels=levels, poly=contour_fill(x, y, a, levels, open_ends=not clip))
+        n = max(int(f["nlev"]), 2)
+        if log:  # (bands even in log10, their values in log10)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                la = np.where(a > 0, np.log10(a), np.nan)
+            ll = np.linspace(math.log10(lo), math.log10(hi), n + 1)
+            fill.update(levels=10.0 ** ll, poly=contour_fill(x, y, la, ll, open_ends=not clip))
+        else:
+            levels = np.linspace(lo, hi, n + 1)
+            fill.update(levels=levels, poly=contour_fill(x, y, a, levels, open_ends=not clip))
     else:
         if clip:
             a = np.where((a >= lo) & (a <= hi), a, np.nan)
-        fill.update(image=image_codes(x, y, a, lo, hi) if codes else image_data(x, y, a))
+        if codes:
+            fill.update(image=image_codes(x, y, a, lo, hi, log))
+        elif log:  # (a float image: log10 of its values, for the linear glyph mapper)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                fill.update(image=dict(image_data(x, y, np.where(a > 0, np.log10(a), np.nan)),
+                                       log=[True]))
+        else:
+            fill.update(image=image_data(x, y, a))
     fill["palette"] = fill_palette(fill)
     return fill
+
+
+def _linear_bands(x, y, a, lo, hi, f, codes, clip):
+    """fill_bands on a linear scale (a symlog's: of its symlog values)."""
+    return fill_bands(x, y, a, lo, hi, dict(f, log=False, clip=clip), codes)
 
 
 def _map_vectors(F, o, t, win, storm):

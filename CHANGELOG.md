@@ -3,6 +3,18 @@
 What changed in each release, newest first. The version is in `pyproject.toml`; a release
 has a matching git tag.
 
+## Unreleased
+
+- **Log colour scale**: a **log** button under the colorbar of the map and of the
+  cross-section switches its fill to a logarithmic scale (click again for linear). With
+  Auto range on, the scale runs up to the decade above the largest value shown (37 → 100)
+  and down to the decade below its 1st percentile, 6 decades at most. A field with negative
+  values (u, v, w, vorticity) gets a **symmetric log** scale instead: ± the decade above its
+  largest |value|, linear within 1/1000 of that and log beyond, with its diverging colours
+  white at 0 (a small negative noise, as in a mixing ratio, keeps the plain log scale).
+  Every fill has the same choice as **Scale** in its Style drawer, and a figure made from
+  the map or section keeps it (a log fill whose range crosses 0 is drawn symlog).
+
 ## 2.4.0 (2026-12-07)
 
 - **Okubo–Weiss** is in s⁻² (the equation's own units), no longer scaled to 10⁻⁴ s⁻².

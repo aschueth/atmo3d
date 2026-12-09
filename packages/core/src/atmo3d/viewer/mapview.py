@@ -23,14 +23,24 @@ from ..core.run import Cancelled, FileBusy, MissingAtTime, reporting
 from ..core.fields import deriv_name, palette
 from ..theme import ACCENT, BG, GRID, MUTED
 from .layers import minus_spec
-from .ui import EMPTY_LINES, EMPTY_VEC, KEEP_ASPECT_JS, _cbar_label, _html, style_fig
+from .ui import (EMPTY_LINES, EMPTY_VEC, KEEP_ASPECT_JS, _cbar_label, _html, log_button,
+                 fill_mappers, put_mapper, show_log, style_fig)
 
 
 # value of an image pixel from its uint16 code (render.image_codes); the range is in the source
 DECODE_JS = """
 const c = value, d = src.data
 if (!(c > 0)) return "NaN"
-return (d.lo[0] + (c - 1) / 65534 * (d.hi[0] - d.lo[0])).toFixed(3)
+if (d.log && d.log[0]) {
+  const a = Math.log10(d.lo[0]), b = Math.log10(d.hi[0])
+  return Math.pow(10, a + (c - 1) / 65534 * (b - a)).toPrecision(4)
+}
+const v = d.lo[0] + (c - 1) / 65534 * (d.hi[0] - d.lo[0])
+if (d.symlog && d.symlog[0] > 0) {  // (codes of symlog values: render.unsymlog)
+  const a = Math.abs(v), k = d.symlog[0]
+  return (Math.sign(v) * (a <= 1 ? a * k : k * Math.pow(10, a - 1))).toPrecision(4)
+}
+return v.toFixed(3)
 """
 
 
@@ -74,7 +84,9 @@ class MapView:
         self.mapper = LinearColorMapper(palette=palette("reflectivity"), low=0, high=75,
                                         nan_color="#00000000")
         # the image holds uint16 codes (render.image_codes): its own mapper works in code
-        # space; self.mapper (values) serves the colorbar and the filled bands
+        # space; self.mapper (values) and its log / symlog twins serve the colorbar, the
+        # fixed glyph mapper the filled bands (ui.put_mapper)
+        fm = fill_mappers()
         self.code_mapper = _code_mapper(palette("reflectivity"))
         self.img_src = ColumnDataSource(dict(image=[np.zeros((2, 2), np.uint16)], lo=[0.0],
                                              hi=[1.0], x=[x0], y=[y0], dw=[x1 - x0],
@@ -83,7 +95,7 @@ class MapView:
                                source=self.img_src, color_mapper=self.code_mapper)
         self.poly_src = ColumnDataSource(dict(xs=[], ys=[], val=[]))
         self.poly_r = fig.multi_polygons(xs="xs", ys="ys", source=self.poly_src,
-                                         fill_color=transform("val", self.mapper),
+                                         fill_color=transform("val", fm["glyph_mapper"]),
                                          line_color=None, visible=False)
         self.fill_r = []  # the more fills' glyphs (Widgets._add_fill)
         self.ov_r = []
@@ -138,6 +150,7 @@ class MapView:
                              major_tick_line_color=None, bar_line_color=None)
         fig.add_layout(self.cbar, "right")
         self.cbar_label = _cbar_label(fig)
+        self.fill_g = dict(mapper=self.mapper, **fm, cbar=self.cbar)  # (ui.put_mapper)
 
         self.pan, self.wz = PanTool(), WheelZoomTool()
         self.bsel = BoxSelectTool(renderers=[outline], dimensions="both")
@@ -151,6 +164,8 @@ class MapView:
         fig.on_event(PanStart, self._on_pan_start)
         self.fig = fig
         self.map_title = _html()
+        # under the colorbar: the first fill's colours on a log scale or not
+        self.log_btn = log_button(lambda: self.map_fill)
 
     def _field_storm(self, t):
         """Storm motion for the storm-relative fields (streamwise / crosswise vorticity)
@@ -177,15 +192,15 @@ class MapView:
         fig = self.fig
         mapper = LinearColorMapper(palette=palette("viridis"), low=0, high=1,
                                    nan_color="#00000000")
-        code_mapper = _code_mapper(palette("viridis"))
+        code_mapper, fm = _code_mapper(palette("viridis")), fill_mappers()
         src = ColumnDataSource(dict(image=[np.zeros((2, 2), np.uint16)], lo=[0.0], hi=[1.0],
                                     **{k: self.img_src.data[k] for k in ("x", "y", "dw", "dh")}))
         poly_src = ColumnDataSource(dict(xs=[], ys=[], val=[]))
         img = fig.image(image="image", x="x", y="y", dw="dw", dh="dh", source=src,
                         color_mapper=code_mapper)
         poly = fig.multi_polygons(xs="xs", ys="ys", source=poly_src,
-                                  fill_color=transform("val", mapper), line_color=None,
-                                  visible=False)
+                                  fill_color=transform("val", fm["glyph_mapper"]),
+                                  line_color=None, visible=False)
         prev = self._fill_top()
         rs = [r for r in fig.renderers if r is not img and r is not poly]
         i = rs.index(prev) + 1
@@ -196,8 +211,8 @@ class MapView:
                         major_label_text_color=MUTED, major_tick_line_color=None,
                         bar_line_color=None)
         fig.add_layout(cbar, "right")
-        self.fill_r.append(dict(mapper=mapper, code_mapper=code_mapper, src=src, poly_src=poly_src, img=img,
-                                poly=poly, cbar=cbar))
+        self.fill_r.append(dict(mapper=mapper, **fm, code_mapper=code_mapper,
+                                src=src, poly_src=poly_src, img=img, poly=poly, cbar=cbar))
 
     def _ov_glyphs(self, fig=None):
         """Lines (and dashed negatives) for one more contour overlay, drawn above the
@@ -280,7 +295,7 @@ class MapView:
                         style=IMAGE.get(o["style"], o["style"]), cmap=o["cmap"],
                         rev=bool(o["reverse"]), auto=bool(o["auto"]),
                         vmin=o["vmin"] or 0.0, vmax=o["vmax"] or 0.0, nlev=nlev,
-                        alpha=float(o["alpha"]))
+                        alpha=float(o["alpha"]), log=o.lay.get("scale") == "log")
 
         f = self.map_fill
         return dict(
@@ -402,7 +417,8 @@ class MapView:
         fill, fs = res.get("fill"), spec["fill"]
         if fill:
             self.map_fill.last = (fill["lo"], fill["hi"])  # (Auto range off starts there)
-            self.mapper.update(palette=fill["palette"], low=fill["lo"], high=fill["hi"])
+            put_mapper(self.fill_g, fill)
+            show_log(self.log_btn, fill)  # (as drawn: a session put back too)
             self.code_mapper.palette = fill["palette"]
             if fill["style"] == "image":
                 self.img_src.data = fill["image"]
@@ -421,7 +437,7 @@ class MapView:
             if fres is None:
                 g["img"].visible = g["poly"].visible = False
                 continue
-            g["mapper"].update(palette=fres["palette"], low=fres["lo"], high=fres["hi"])
+            put_mapper(g, fres)
             g["code_mapper"].palette = fres["palette"]
             g["cbar"].title = F[f["var"]].name
             image = fres["style"] == "image"

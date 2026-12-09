@@ -147,11 +147,16 @@ class FigureSources:
             fill = fg.layer_defaults("fill", F, f["var"], f["level"])
             modes = TERRAIN_LEVEL_MODES.values()
             fill.update(mode=f["mode"] if f["mode"] in modes else "height",
-                        cmap=f["cmap"], reverse=f["rev"])
+                        cmap=f["cmap"], reverse=f["rev"],
+                        scale="log" if f.get("log") else "linear")
             try:  # the range the map shows
                 a = F.plane(f["var"], t, fill["mode"], f["level"], storm=sp["fstorm"])
                 lo, hi = F.auto_range(f["var"], a) if f["auto"] else (f["vmin"], f["vmax"])
-                fill.update(vmin=round(float(lo), 6), vmax=round(float(hi), 6))
+                if f.get("log"):  # (significant digits: a small bottom is no 0)
+                    lo, hi, _ = render.log_scale(a, f["auto"], lo, hi)  # (symlog: lo < 0)
+                    fill.update(vmin=float(f"{lo:.6g}"), vmax=float(f"{hi:.6g}"))
+                else:
+                    fill.update(vmin=round(float(lo), 6), vmax=round(float(hi), 6))
             except Exception:  # noqa: BLE001
                 pass
             return fill
@@ -214,9 +219,12 @@ class FigureSources:
             fill = fg.layer_defaults("fill", F, f["var"])
             fill.update(cmap=f["cmap"], reverse=f["rev"],
                         style="contourf" if f["style"] == "contourf" else "mesh",
-                        nlevels=int(f["nlev"]) if f["style"] == "contourf" else 0)
+                        nlevels=int(f["nlev"]) if f["style"] == "contourf" else 0,
+                        scale="log" if f.get("log") else "linear")
             if not f["auto"]:
-                fill.update(vmin=float(f["vmin"]), vmax=float(f["vmax"]))
+                lo, hi = float(f["vmin"]), float(f["vmax"])
+                fill.update(zip(("vmin", "vmax"), render.log_scale(None, False, lo, hi)[:2]
+                                if f.get("log") else (lo, hi)))
             return fill
 
         sp = v.xs_spec()

@@ -144,8 +144,9 @@ def test_cross_section_layers_as_on_the_map(viewer):
     spec = v.xs_spec()  # (each add redrew the section)
     wait(lambda: v.xs_fill_r[0]["cbar"].visible, msg="more fills")
     f = v.xs_fill_r[0]
-    assert f["img"].visible and f["cbar"].title == v.F[spec["fills"][0]["var"]].name
-    assert v.xs_drawer.items["vec"][0].name.startswith("Vectors · 2")
+    wait(lambda: f["img"].visible and f["cbar"].title == v.F[spec["fills"][0]["var"]].name,
+         msg="more fill drawn")
+    wait(lambda: v.xs_drawer.items["vec"][0].name.startswith("Vectors · 2"), msg="label")
     # Filled contours, for the first fill too
     w(v.xs_main, "style").value = "contourf"
     wait(lambda: v.xs_poly_r.visible and len(v.xs_poly.data["xs"]) > 0, msg="bands")
@@ -402,6 +403,170 @@ def test_image_codes_round_trip_and_leave_gaps_clear():
     assert c.dtype == np.uint16 and c[1, 2] == 0 and c.min() == 0
     assert c[0, 0] == 1 and c[2, 3] == render.CODE_MAX  # below / above the range: its ends
     _same_image(d, a)
+
+
+def test_log_range_up_to_the_next_decade():
+    a = np.array([[np.nan, -3.0, 0.0], [0.004, 0.2, 37.0]])
+    assert render.log_range(a) == (1e-3, 100.0)
+    assert render.log_range(np.array([1.0, 10.0])) == (1.0, 10.0)  # (a decade is its own top)
+    lo, hi = render.log_range(np.array([1e-20] * 50 + [5.0]))  # (at most LOG_DECADES down)
+    assert hi == 10.0 and lo == 10.0 ** (1 - render.LOG_DECADES)
+    assert render.log_range(np.array([-1.0, np.nan])) == (0.1, 1.0)
+    assert render.log_bounds(0.0, 50.0) == (0.05, 50.0)
+
+
+def test_log_fill_image_and_bands():
+    x, y = np.arange(4.0), np.arange(3.0)
+    a = np.array([[-1e-9, 0.0, 0.01, 0.1], [1.0, 2.0, 5.0, 8.0], [10.0, 20.0, 50.0, 60.0]])
+    f = dict(style="image", nlev=15, cmap="viridis", rev=False, auto=True, log=True)
+    fill = render.fill_bands(x, y, a, 0.0, 1.0, f, codes=True)
+    assert fill["log"] and (fill["lo"], fill["hi"]) == (0.01, 100.0)
+    c = fill["image"]["image"][0]
+    assert c[0, 0] == 0 and c[0, 1] == 0 and c[0, 2] == 1  # (<= 0: no colour; lo: the first)
+    assert c[1, 0] == (render.CODE_MAX + 1) // 2  # (1: halfway between 0.01 and 100 in log)
+    got = render.decode_image(fill["image"])
+    np.testing.assert_allclose(got[1:], a[1:], rtol=1e-3)
+    bands = render.fill_bands(x, y, a, 0.0, 1.0, dict(f, style="contourf", nlev=4))
+    np.testing.assert_allclose(bands["levels"], [0.01, 0.1, 1.0, 10.0, 100.0])
+    assert (bands["mlo"], bands["mhi"]) == (-2.0, 2.0)  # (bands' values in log10)
+    assert all(-2.0 <= v <= 2.0 for v in bands["poly"]["val"])
+    sec = render.fill_bands(x, y, a, 0.0, 1.0, f)  # (a section's float image: log10)
+    np.testing.assert_allclose(sec["image"]["image"][0][1], np.log10(a[1]), rtol=1e-6)
+    assert sec["image"]["log"] == [True] and np.isnan(sec["image"]["image"][0][0, 1])
+    lin = render.fill_bands(x, y, a, 0.0, 1.0, dict(f, log=False, auto=False), codes=True)
+    assert not lin["log"] and (lin["lo"], lin["hi"]) == (lin["mlo"], lin["mhi"]) == (0.0, 1.0)
+
+
+def test_log_fill_of_a_diverging_map_and_its_ticks():
+    """On a log scale (positive values only) a diverging map gives its positive half: white
+    at the bottom, not the colours of negative values; the colorbar's ticks take in its
+    ends."""
+    from atmo3d.core.fields import palette
+    from atmo3d.viewer.ui import log_ticks
+    full, half = palette("RdBu_r", 256, lo=-1, hi=1), palette("RdBu_r", 256, log=True)
+    assert half[0] == full[128] and half[-1] == full[-1]
+    assert palette("viridis", 8, log=True) == palette("viridis", 8)
+    assert log_ticks(0.1, 10.0) == [0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0]
+    assert log_ticks(1e-5, 10.0) == [10.0 ** k for k in range(-5, 2)]
+
+
+def test_symlog_when_a_log_fill_has_negative_values():
+    """A log fill with negative values is a symlog one: +-the decade above its largest
+    |value|, linear within +-1/1000 of it; a positive field's negative noise is not."""
+    a = np.array([[-17.0, -0.5, 0.0], [0.02, 3.0, 37.0]])
+    assert render.log_scale(a, True, 0, 1) == (-100.0, 100.0, 0.1)
+    noise = np.array([-1e-12, 1e-4, 0.3, 2.0])  # (a mixing ratio's)
+    assert render.log_scale(noise, True, 0, 1)[2] is None
+    assert render.log_scale(None, False, -30.0, 30.0) == (-30.0, 30.0, 0.1)
+    assert render.log_scale(None, False, 0.0, 30.0) == (0.03, 30.0, None)
+    v = np.array([-100.0, -5.0, -0.1, -0.05, 0.0, 0.05, 0.1, 1.0, 100.0])
+    t = render.symlog(v, 0.1)
+    np.testing.assert_allclose(t, [-4, -1 - np.log10(50), -1, -0.5, 0, 0.5, 1, 2, 4])
+    np.testing.assert_allclose(render.unsymlog(t, 0.1), v)
+
+
+def test_symlog_fill_image_and_bands():
+    x, y = np.arange(3.0), np.arange(2.0)
+    a = np.array([[-20.0, -1.0, 0.0], [0.05, 1.0, 20.0]])
+    f = dict(style="image", nlev=8, cmap="RdBu_r", rev=False, auto=True, log=True)
+    fill = render.fill_bands(x, y, a, 0.0, 1.0, f, codes=True)
+    assert (fill["lo"], fill["hi"], fill["symlog"]) == (-100.0, 100.0, 0.1)
+    assert not fill["log"] and (fill["mlo"], fill["mhi"]) == (-4.0, 4.0)
+    np.testing.assert_allclose(render.decode_image(fill["image"]), a, rtol=1e-3, atol=1e-4)
+    full = fill["palette"]
+    assert full[0] != full[-1] and len(full) == 256  # (both halves of the diverging map)
+    sec = render.fill_bands(x, y, a, 0.0, 1.0, f)  # (a section's float image: symlog values)
+    np.testing.assert_allclose(sec["image"]["image"][0], render.symlog(a, 0.1), rtol=1e-6)
+    assert sec["image"]["symlog"] == [0.1]
+    bands = render.fill_bands(x, y, a, 0.0, 1.0, dict(f, style="contourf"))
+    np.testing.assert_allclose(bands["levels"][[0, 4, 8]], [-100.0, 0.0, 100.0], atol=1e-9)
+    assert all(-4 <= v <= 4 for v in bands["poly"]["val"])  # (on the symlog scale)
+
+
+def test_symlog_colorbar_ticks():
+    from atmo3d.viewer.ui import symlog_ticks
+    t = symlog_ticks(-100.0, 100.0, 0.1)
+    np.testing.assert_allclose(t, [-4, -3, -2, -1, 0, 1, 2, 3, 4])
+
+
+def test_figure_log_fill_with_negatives_is_symlog():
+    from matplotlib.colors import BoundaryNorm, SymLogNorm
+    from atmo3d.figures.draw.base import _norm, _steps
+    lay = dict(scale="log", vmin=-30.0, vmax=30.0, nlevels=0)
+    n = _norm(lay, None)
+    assert isinstance(n, SymLogNorm) and n.linthresh == 0.1
+    steps = _steps(dict(lay, vmin=-100.0, vmax=100.0), 8)
+    np.testing.assert_allclose(steps[[0, 2, 4, 6, 8]], [-100, -1, 0, 1, 100], atol=1e-9)
+    import matplotlib
+    assert isinstance(_norm(dict(lay, nlevels=8), matplotlib.colormaps["RdBu"]), BoundaryNorm)
+
+
+def test_map_log_button(viewer):
+    """The log button beside the colorbar: the first fill's Scale, its colorbar a log one
+    up to the decade above the largest value, and the Style drawer's Scale follows."""
+    from bokeh.models import LogColorMapper
+    v = viewer
+    wait(lambda: v.map_fill.last is not None, msg="map")
+    v.log_btn.flip()
+    assert v.map_fill.lay["scale"] == "log"
+    wait(lambda: isinstance(v.cbar.color_mapper, LogColorMapper), msg="log colorbar")
+    hi = v.cbar.color_mapper.high
+    assert hi > 0 and np.isclose(np.log10(hi), round(np.log10(hi)))
+    assert "cv-on" in v.log_btn.css_classes and v._map_spec()["fill"]["log"]
+    assert w(v.map_fill, "scale").value == "log"  # (the Style drawer shows it)
+    w(v.map_fill, "scale").value = "linear"  # (the drawer: the button follows the drawing)
+    wait(lambda: v.cbar.color_mapper is v.mapper and not v.log_btn.css_classes, msg="linear")
+
+
+def test_cross_section_log_button(viewer):
+    """The section's log button: its first fill on a log scale, as on the map."""
+    from bokeh.models import LogColorMapper
+    v = viewer
+    v.mode.set("Cross-section")
+    tap(v, -15.0, -6.0)
+    tap(v, 15.0, -1.0)
+    wait(lambda: "long" in (v.xs_status.object or ""), msg="section")
+    v.xs_log_btn.flip()
+    assert v.xs_main.lay["scale"] == "log" and v.xs_spec()["log"]
+    wait(lambda: isinstance(v.xs_cbar.color_mapper, LogColorMapper), msg="log colorbar")
+    g = v.xs_fill_g  # (the image keeps its mapper: its range log10 of the colorbar's)
+    assert v.xs_img_r.glyph.color_mapper is g["glyph_mapper"]
+    assert np.isclose(10 ** g["glyph_mapper"].high, v.xs_cbar.color_mapper.high)
+    assert "cv-on" in v.xs_log_btn.css_classes
+    v.xs_log_btn.flip()
+    wait(lambda: v.xs_cbar.color_mapper is v.xs_mapper and not v.xs_log_btn.css_classes,
+         msg="linear")
+
+
+def test_map_symlog_on_a_signed_field(viewer):
+    """u with the log button: a symlog colorbar (a new mapper, so Bokeh rebuilds it with the
+    symlog ticks and labels); a new range gives it a new mapper again, the same one none."""
+    from bokeh.models import CustomJSTickFormatter, FixedTicker, LinearColorMapper
+    from atmo3d.viewer.ui import put_mapper
+    v = viewer
+    wait(lambda: v.map_fill.last is not None, msg="map")
+    v.map_fill.drawer.put("field", v.F.role("u") or "uinterp")
+    v.log_btn.flip()
+    wait(lambda: v.map_fill.last[0] < 0 and v.cbar.color_mapper is not v.mapper, msg="symlog")
+    lo, hi = v.map_fill.last
+    assert lo == -hi and np.isclose(np.log10(hi), round(np.log10(hi)))
+    m = v.cbar.color_mapper
+    assert type(m) is LinearColorMapper and m.low == -m.high  # (symlog values)
+    assert isinstance(v.cbar.ticker, FixedTicker) and 0.0 in v.cbar.ticker.ticks
+    assert isinstance(v.cbar.formatter, CustomJSTickFormatter)
+    assert "cv-on" in v.log_btn.css_classes
+    g = v.fill_g
+    assert v.poly_r.glyph.fill_color.transform is g["glyph_mapper"]  # (the glyphs' own)
+    fill = dict(lo=-10.0, hi=10.0, symlog=0.01, mlo=-4.0, mhi=4.0, palette=["#000", "#fff"])
+    put_mapper(g, fill)
+    m2 = v.cbar.color_mapper
+    assert m2 is not m and (m2.low, m2.high) == (-4.0, 4.0)
+    assert v.cbar.formatter.args["c"] == 0.01
+    assert (g["glyph_mapper"].low, g["glyph_mapper"].high) == (-4.0, 4.0)
+    put_mapper(g, fill)
+    assert v.cbar.color_mapper is m2  # (nothing changed: no rebuild)
+    v.log_btn.flip()
+    wait(lambda: v.cbar.color_mapper is v.mapper and v.cbar.formatter == "auto", msg="linear")
 
 
 def test_page_carries_only_what_is_shown(viewer):

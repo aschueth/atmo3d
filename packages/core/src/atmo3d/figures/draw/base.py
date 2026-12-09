@@ -1,5 +1,6 @@
 """Shared pieces of the drawing code: colours, levels, fonts, text and saving."""
 
+import math
 import os
 import string
 import threading
@@ -8,7 +9,7 @@ import numpy as np
 import matplotlib
 from matplotlib.figure import Figure
 from matplotlib.colors import (BoundaryNorm, LinearSegmentedColormap, ListedColormap,
-                               LogNorm, Normalize)
+                               LogNorm, Normalize, SymLogNorm)
 from matplotlib.offsetbox import AnchoredText
 from matplotlib.transforms import Bbox
 
@@ -83,10 +84,46 @@ def colormap(name, reverse=False, white_first=False, lo=None, hi=None):
     return cm
 
 
-def _bounds(lay):
-    """(min, max) of a fill; a log scale needs min > 0 (else max / 1000)."""
+SYMLOG_DECADES = 3  # (a symlog fill: decades of log on each side, beyond its linear middle)
+
+
+def symlog_thresh(lo, hi):
+    """A symlog scale's linthresh (linear within +-it, log beyond): SYMLOG_DECADES below
+    the decade above max(|lo|, |hi|) (+-30 -> 0.1)."""
+    m = max(abs(lo), abs(hi)) or 1.0
+    return 10.0 ** (math.ceil(math.log10(m) - 1e-9) - SYMLOG_DECADES)
+
+
+def symlog(a, c):
+    """Values on a symlog scale of linthresh c (matplotlib's SymLogNorm, linscale 1): a / c
+    within +-c, sign * (1 + log10(|a| / c)) beyond."""
+    a = np.asarray(a, np.float64)
+    m = np.abs(a) / c
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.sign(a) * np.where(m <= 1, m, 1.0 + np.log10(np.maximum(m, 1.0)))
+
+
+def unsymlog(t, c):
+    """symlog's inverse."""
+    t = np.asarray(t, np.float64)
+    m = np.abs(t)
+    return np.sign(t) * c * np.where(m <= 1, m, 10.0 ** (m - 1.0))
+
+
+def _symlog(lay):
+    """A log fill's linthresh when its range takes in negative values (min < 0 < max: a
+    symlog scale, as the viewer's: symlog_thresh), else None."""
+    if lay.get("scale") != "log":
+        return None
     lo, hi = float(lay["vmin"]), float(lay["vmax"])
-    if lay.get("scale") == "log":
+    return symlog_thresh(lo, hi) if lo < 0 < hi else None
+
+
+def _bounds(lay):
+    """(min, max) of a fill; a log scale needs min > 0 (else max / 1000), unless it is a
+    symlog one (_symlog)."""
+    lo, hi = float(lay["vmin"]), float(lay["vmax"])
+    if lay.get("scale") == "log" and not _symlog(lay):
         hi = hi if hi > 0 else 1.0
         lo = lo if 0 < lo < hi else hi * 1e-3
     return lo, hi
@@ -94,6 +131,9 @@ def _bounds(lay):
 
 def _steps(lay, n):
     lo, hi = _bounds(lay)
+    c = _symlog(lay)
+    if c:  # (even on the symlog scale)
+        return unsymlog(np.linspace(float(symlog(lo, c)), float(symlog(hi, c)), n + 1), c)
     return np.geomspace(lo, hi, n + 1) if lay.get("scale") == "log" else \
         np.linspace(lo, hi, n + 1)
 
@@ -103,6 +143,8 @@ def _norm(lay, cm):
     n = int(lay.get("nlevels") or 0)
     if n > 1:
         return BoundaryNorm(_steps(lay, n), cm.N, extend=lay.get("extend", "neither"))
+    if _symlog(lay):
+        return SymLogNorm(_symlog(lay), linscale=1.0, vmin=lo, vmax=hi, base=10)
     return LogNorm(lo, hi) if lay.get("scale") == "log" else Normalize(lo, hi)
 
 

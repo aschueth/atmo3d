@@ -95,7 +95,10 @@ _Z = ("z", {"label": "Level", "control": LEVEL, "when": _LEVELLED})
 _STYLE = ("style", {"control": choice({"Pixels": "mesh", "Filled contours": "contourf"})})
 _COLOURS = [("cmap", {"control": choice(CMAPS)}), ("reverse", {}),  # (the ones Bokeh draws)
             ("auto", {}),
-            ("vmin", {"when": "!auto"}), ("vmax", {"when": "!auto"})]
+            ("vmin", {"when": "!auto"}), ("vmax", {"when": "!auto"}),
+            ("scale", {"help": "Logarithmic: Auto range runs up to the decade above the "
+                               "largest value. With negative values: symmetric log "
+                               "(linear within 1/1000 of the top, log beyond)"})]
 _NLEV = ("nlevels", {"label": "Contour intervals", "control": integer(4, 30), "default": 15,
                      "when": "style=contourf"})
 _ALPHA = ("alpha", {"label": "Opacity", "control": number(0.1, 1.0, 0.05)})

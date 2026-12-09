@@ -9,7 +9,7 @@ from functools import partial
 import numpy as np
 import panel as pn
 from bokeh.models import (
-    ColorBar, ColumnDataSource, HoverTool, Label, LinearColorMapper, Range1d,
+    ColorBar, ColumnDataSource, CustomJSHover, HoverTool, Label, LinearColorMapper, Range1d,
 )
 from bokeh.plotting import figure
 from bokeh.transform import transform
@@ -23,8 +23,22 @@ from ..theme import ACCENT, BG, GROUND, MUTED
 from .layers import Layer, minus_spec
 from .mapview import IMAGE
 from .numinput import FloatInput
-from .ui import EMPTY_LINES, EMPTY_VEC, _cbar_label, _html, style_fig
+from .ui import (EMPTY_LINES, EMPTY_VEC, _cbar_label, _html, fill_mappers, log_button,
+                 put_mapper, show_log, style_fig)
 from .fieldmenu import FieldSelect
+
+# a section pixel's value: a log fill's image holds log10 of the values, a symlog
+# fill's their symlog values (render.unsymlog)
+XS_VALUE_JS = """
+const d = src.data
+if (!(value === value)) return "NaN"
+if (d.log && d.log[0]) return Math.pow(10, value).toPrecision(4)  // (log10 of the values)
+if (d.symlog && d.symlog[0] > 0) {
+  const a = Math.abs(value), k = d.symlog[0]
+  return (Math.sign(value) * (a <= 1 ? a * k : k * Math.pow(10, a - 1))).toPrecision(4)
+}
+return value.toFixed(3)
+"""
 
 
 class SectionPanel:
@@ -41,13 +55,16 @@ class SectionPanel:
         style_fig(fig)
         self.xs_mapper = LinearColorMapper(palette=palette("reflectivity"), low=0, high=75,
                                            nan_color="#00000000")
+        # (xs_mapper and its log / symlog twins: the colorbar's; the glyphs keep one fixed
+        # mapper of the values on the fill's scale: ui.put_mapper)
+        fm = fill_mappers()
         self.xs_img = ColumnDataSource(dict(image=[np.full((2, 2), np.nan, np.float32)],
                                             x=[0], y=[0], dw=[1], dh=[1]))
         r = self.xs_img_r = fig.image(image="image", x="x", y="y", dw="dw", dh="dh",
-                                      source=self.xs_img, color_mapper=self.xs_mapper)
+                                      source=self.xs_img, color_mapper=fm["glyph_mapper"])
         self.xs_poly = ColumnDataSource(dict(xs=[], ys=[], val=[]))
         self.xs_poly_r = fig.multi_polygons(xs="xs", ys="ys", source=self.xs_poly,
-                                            fill_color=transform("val", self.xs_mapper),
+                                            fill_color=transform("val", fm["glyph_mapper"]),
                                             line_color=None, visible=False)
         # more fills, contours and vectors: their glyphs as their rows are added
         self.xs_fill_r, self.xs_ov_r, self.xs_vec_r = [], [], []
@@ -69,9 +86,13 @@ class SectionPanel:
                                 major_tick_line_color=None, bar_line_color=None)
         fig.add_layout(self.xs_cbar, "right")
         self.xs_cbar_label = _cbar_label(fig)
+        self.xs_fill_g = dict(mapper=self.xs_mapper, **fm, cbar=self.xs_cbar)
         fig.add_tools(HoverTool(renderers=[r], tooltips=[("s, z", "$x{0.0} km, $y{0.00} km"),
-                                                          ("value", "@image{0.000}")]))
+                                                          ("value", "@image{custom}")],
+                                formatters={"@image": CustomJSHover(args=dict(src=self.xs_img),
+                                                                    code=XS_VALUE_JS)}))
         self.xs_fig = fig
+        self.xs_log_btn = log_button(lambda: self.xs_main)  # (under its colorbar)
 
         F = self.F
         g3 = F.groups(ndim=3)
@@ -171,14 +192,15 @@ class SectionPanel:
         fig = self.xs_fig
         mapper = LinearColorMapper(palette=palette("viridis"), low=0, high=1,
                                    nan_color="#00000000")
+        fm = fill_mappers()
         src = ColumnDataSource(dict(image=[np.full((2, 2), np.nan, np.float32)],
                                     x=[0], y=[0], dw=[1], dh=[1]))
         poly_src = ColumnDataSource(dict(xs=[], ys=[], val=[]))
         img = fig.image(image="image", x="x", y="y", dw="dw", dh="dh", source=src,
-                        color_mapper=mapper)
+                        color_mapper=fm["glyph_mapper"])
         poly = fig.multi_polygons(xs="xs", ys="ys", source=poly_src,
-                                  fill_color=transform("val", mapper), line_color=None,
-                                  visible=False)
+                                  fill_color=transform("val", fm["glyph_mapper"]),
+                                  line_color=None, visible=False)
         self._xs_place([img, poly], self._xs_fill_top())
         cbar = ColorBar(color_mapper=mapper, width=12, padding=6, title="", visible=False,
                         title_text_color=MUTED, title_text_font_size="11px",
@@ -186,7 +208,7 @@ class SectionPanel:
                         major_label_text_color=MUTED, major_tick_line_color=None,
                         bar_line_color=None)
         fig.add_layout(cbar, "right")
-        self.xs_fill_r.append(dict(mapper=mapper, src=src, poly_src=poly_src, img=img,
+        self.xs_fill_r.append(dict(mapper=mapper, **fm, src=src, poly_src=poly_src, img=img,
                                    poly=poly, cbar=cbar))
         self._xs_added()
 
@@ -266,11 +288,13 @@ class SectionPanel:
                     style=IMAGE.get(m["style"], m["style"]), nlev=int(m["nlevels"] or 15),
                     cmap=m["cmap"], rev=bool(m["reverse"]), auto=bool(m["auto"]),
                     vmin=m["vmin"] or 0.0, vmax=m["vmax"] or 0.0,
+                    log=m.lay.get("scale") == "log",
                     fills=[dict(on=bool(o["on"]), var=o["field"],
                                 style=IMAGE.get(o["style"], o["style"]), cmap=o["cmap"],
                                 rev=bool(o["reverse"]), auto=bool(o["auto"]),
                                 vmin=o["vmin"] or 0.0, vmax=o["vmax"] or 0.0, nlev=15,
-                                alpha=float(o["alpha"]), clip=bool(o["clip"]))
+                                alpha=float(o["alpha"]), clip=bool(o["clip"]),
+                                log=o.lay.get("scale") == "log")
                            for o in self.xs_fills],
                     ov=[dict(on=bool(o["on"]), var=o["field"], levels=o["levels"],
                              color=o["color"], width=float(o["lw"]),
@@ -422,7 +446,8 @@ class SectionPanel:
         d = F[spec["fill"]]
         s, zq, fill = res["s"], res["zq"], res["fill"]
         self.xs_main.last = (fill["lo"], fill["hi"])  # (Auto range off starts there)
-        self.xs_mapper.update(palette=fill["palette"], low=fill["lo"], high=fill["hi"])
+        put_mapper(self.xs_fill_g, fill)
+        show_log(self.xs_log_btn, fill)
         image = fill["style"] == "image"
         if image:
             self.xs_img.data = fill["image"]
@@ -434,7 +459,7 @@ class SectionPanel:
             if fres is None:
                 r["img"].visible = r["poly"].visible = False
                 continue
-            r["mapper"].update(palette=fres["palette"], low=fres["lo"], high=fres["hi"])
+            put_mapper(r, fres)
             r["cbar"].title = F[f["var"]].name
             image = fres["style"] == "image"
             if image:
