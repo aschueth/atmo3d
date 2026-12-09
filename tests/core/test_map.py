@@ -501,52 +501,48 @@ def test_figure_log_fill_with_negatives_is_symlog():
     assert isinstance(_norm(dict(lay, nlevels=8), matplotlib.colormaps["RdBu"]), BoundaryNorm)
 
 
-def test_map_log_button(viewer):
-    """The log button beside the colorbar: the first fill's Scale, its colorbar a log one
-    up to the decade above the largest value, and the Style drawer's Scale follows."""
+def test_map_log_scale_from_the_style_drawer(viewer):
+    """The Style drawer's Scale, Logarithmic: the first fill's colorbar a log one up to the
+    decade above the largest value; Linear again: as before."""
     from bokeh.models import LogColorMapper
     v = viewer
     wait(lambda: v.map_fill.last is not None, msg="map")
-    v.log_btn.flip()
-    assert v.map_fill.lay["scale"] == "log"
+    w(v.map_fill, "scale").value = "log"
+    assert v.map_fill.lay["scale"] == "log" and v._map_spec()["fill"]["log"]
     wait(lambda: isinstance(v.cbar.color_mapper, LogColorMapper), msg="log colorbar")
     hi = v.cbar.color_mapper.high
     assert hi > 0 and np.isclose(np.log10(hi), round(np.log10(hi)))
-    assert "cv-on" in v.log_btn.css_classes and v._map_spec()["fill"]["log"]
-    assert w(v.map_fill, "scale").value == "log"  # (the Style drawer shows it)
-    w(v.map_fill, "scale").value = "linear"  # (the drawer: the button follows the drawing)
-    wait(lambda: v.cbar.color_mapper is v.mapper and not v.log_btn.css_classes, msg="linear")
+    w(v.map_fill, "scale").value = "linear"
+    wait(lambda: v.cbar.color_mapper is v.mapper, msg="linear")
 
 
-def test_cross_section_log_button(viewer):
-    """The section's log button: its first fill on a log scale, as on the map."""
+def test_cross_section_log_scale(viewer):
+    """The section's first fill on a log scale (its Style drawer's Scale), as on the map."""
     from bokeh.models import LogColorMapper
     v = viewer
     v.mode.set("Cross-section")
     tap(v, -15.0, -6.0)
     tap(v, 15.0, -1.0)
     wait(lambda: "long" in (v.xs_status.object or ""), msg="section")
-    v.xs_log_btn.flip()
+    w(v.xs_main, "scale").value = "log"
     assert v.xs_main.lay["scale"] == "log" and v.xs_spec()["log"]
     wait(lambda: isinstance(v.xs_cbar.color_mapper, LogColorMapper), msg="log colorbar")
     g = v.xs_fill_g  # (the image keeps its mapper: its range log10 of the colorbar's)
     assert v.xs_img_r.glyph.color_mapper is g["glyph_mapper"]
     assert np.isclose(10 ** g["glyph_mapper"].high, v.xs_cbar.color_mapper.high)
-    assert "cv-on" in v.xs_log_btn.css_classes
-    v.xs_log_btn.flip()
-    wait(lambda: v.xs_cbar.color_mapper is v.xs_mapper and not v.xs_log_btn.css_classes,
-         msg="linear")
+    w(v.xs_main, "scale").value = "linear"
+    wait(lambda: v.xs_cbar.color_mapper is v.xs_mapper, msg="linear")
 
 
 def test_map_symlog_on_a_signed_field(viewer):
-    """u with the log button: a symlog colorbar (a new mapper, so Bokeh rebuilds it with the
+    """u on a log scale: a symlog colorbar (a new mapper, so Bokeh rebuilds it with the
     symlog ticks and labels); a new range gives it a new mapper again, the same one none."""
     from bokeh.models import CustomJSTickFormatter, FixedTicker, LinearColorMapper
     from atmo3d.viewer.ui import put_mapper
     v = viewer
     wait(lambda: v.map_fill.last is not None, msg="map")
     v.map_fill.drawer.put("field", v.F.role("u") or "uinterp")
-    v.log_btn.flip()
+    w(v.map_fill, "scale").value = "log"
     wait(lambda: v.map_fill.last[0] < 0 and v.cbar.color_mapper is not v.mapper, msg="symlog")
     lo, hi = v.map_fill.last
     assert lo == -hi and np.isclose(np.log10(hi), round(np.log10(hi)))
@@ -554,7 +550,6 @@ def test_map_symlog_on_a_signed_field(viewer):
     assert type(m) is LinearColorMapper and m.low == -m.high  # (symlog values)
     assert isinstance(v.cbar.ticker, FixedTicker) and 0.0 in v.cbar.ticker.ticks
     assert isinstance(v.cbar.formatter, CustomJSTickFormatter)
-    assert "cv-on" in v.log_btn.css_classes
     g = v.fill_g
     assert v.poly_r.glyph.fill_color.transform is g["glyph_mapper"]  # (the glyphs' own)
     fill = dict(lo=-10.0, hi=10.0, symlog=0.01, mlo=-4.0, mhi=4.0, palette=["#000", "#fff"])
@@ -565,8 +560,23 @@ def test_map_symlog_on_a_signed_field(viewer):
     assert (g["glyph_mapper"].low, g["glyph_mapper"].high) == (-4.0, 4.0)
     put_mapper(g, fill)
     assert v.cbar.color_mapper is m2  # (nothing changed: no rebuild)
-    v.log_btn.flip()
+    w(v.map_fill, "scale").value = "linear"
     wait(lambda: v.cbar.color_mapper is v.mapper and v.cbar.formatter == "auto", msg="linear")
+
+
+def test_map_log_scale_carried_into_a_figure(viewer):
+    """A figure from the map keeps a log fill: its Scale, and a symlog range (crossing 0)
+    for a signed field."""
+    v = viewer
+    wait(lambda: v.map_fill.last is not None, msg="map")
+    v.map_fill.drawer.put("field", v.F.role("u") or "uinterp")
+    w(v.map_fill, "scale").value = "log"
+    wait(lambda: v.map_fill.last[0] < 0, msg="symlog")
+    v.figed.from_map()
+    lay = next(iter(v.figed.shell.doc["layers"].values()))
+    assert lay["scale"] == "log" and lay["vmin"] < 0 < lay["vmax"]
+    assert lay["vmin"] == -lay["vmax"] and np.isclose(np.log10(lay["vmax"]),
+                                                       round(np.log10(lay["vmax"])))
 
 
 def test_page_carries_only_what_is_shown(viewer):

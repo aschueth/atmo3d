@@ -24,7 +24,7 @@ from .layers import Layer, minus_spec
 from .mapview import IMAGE
 from .numinput import FloatInput
 from .ui import (EMPTY_LINES, EMPTY_VEC, _cbar_label, _html, fill_mappers, km_format,
-                 log_button, put_mapper, show_log, style_fig)
+                 put_mapper, style_fig)
 from .fieldmenu import FieldSelect
 
 # a section pixel's value: a log fill's image holds log10 of the values, a symlog
@@ -93,7 +93,6 @@ class SectionPanel:
                                 formatters={"@image": CustomJSHover(args=dict(src=self.xs_img),
                                                                     code=XS_VALUE_JS)}))
         self.xs_fig = fig
-        self.xs_log_btn = log_button(lambda: self.xs_main)  # (under its colorbar)
 
         F = self.F
         g3 = F.groups(ndim=3)
@@ -448,7 +447,6 @@ class SectionPanel:
         s, zq, fill = res["s"], res["zq"], res["fill"]
         self.xs_main.last = (fill["lo"], fill["hi"])  # (Auto range off starts there)
         put_mapper(self.xs_fill_g, fill)
-        show_log(self.xs_log_btn, fill)
         image = fill["style"] == "image"
         if image:
             self.xs_img.data = fill["image"]

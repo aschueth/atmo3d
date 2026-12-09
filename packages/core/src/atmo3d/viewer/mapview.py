@@ -24,7 +24,7 @@ from ..core.fields import deriv_name, palette
 from ..theme import ACCENT, BG, GRID, MUTED
 from .layers import minus_spec
 from .ui import (EMPTY_LINES, EMPTY_VEC, KEEP_ASPECT_JS, _cbar_label, _html, fill_mappers,
-                 km_format, log_button, put_mapper, show_log, style_fig)
+                 km_format, put_mapper, style_fig)
 
 
 # value of an image pixel from its uint16 code (render.image_codes); the range is in the source
@@ -166,8 +166,6 @@ class MapView:
         fig.on_event(PanStart, self._on_pan_start)
         self.fig = fig
         self.map_title = _html()
-        # under the colorbar: the first fill's colours on a log scale or not
-        self.log_btn = log_button(lambda: self.map_fill)
 
     def _field_storm(self, t):
         """Storm motion for the storm-relative fields (streamwise / crosswise vorticity)
@@ -420,7 +418,6 @@ class MapView:
         if fill:
             self.map_fill.last = (fill["lo"], fill["hi"])  # (Auto range off starts there)
             put_mapper(self.fill_g, fill)
-            show_log(self.log_btn, fill)  # (as drawn: a session put back too)
             self.code_mapper.palette = fill["palette"]
             if fill["style"] == "image":
                 self.img_src.data = fill["image"]

@@ -194,44 +194,6 @@ def put_mapper(g, fill):
     g["shown"] = shown
 
 
-# the log button: small, in the figure's colours; cyan when on
-LOG_BTN = """
-.bk-btn { font-size: 11px !important; padding: 0 4px !important; min-height: 0 !important;
-          color: #94a3b8 !important; background-color: rgba(17,23,35,.85) !important;
-          border: 1px solid rgba(148,163,184,.3) !important; box-shadow: none !important; }
-.bk-btn:hover { color: #e2e8f0 !important; }
-:host(.cv-on) .bk-btn { color: #a5f3fc !important; background-color: rgba(34,211,238,.18) !important;
-                        border-color: rgba(34,211,238,.6) !important; }
-"""
-
-
-def log_button(layer):
-    """The log button under a figure's colorbar (placed absolutely in a relative box): a
-    click turns layer()'s Scale (a viewer Layer: its Style drawer shows it) the other way.
-    show_log lights it as drawn."""
-    btn = pn.widgets.Button(
-        name="log", width=44, height=24, margin=0, button_type="light",
-        description="Log colour scale: Auto range up to the decade above the largest value "
-                    "(the Style drawer's Scale)",
-        stylesheets=[LOG_BTN], styles={"position": "absolute", "right": "6px",
-                                       "bottom": "6px", "z-index": "10"})
-
-    def flip(ev=None):
-        o = layer()
-        o.drawer.put("scale", "linear" if o.lay.get("scale") == "log" else "log")
-    btn.on_click(flip)
-    btn.flip = flip  # (for tests)
-    return btn
-
-
-def show_log(btn, fill):
-    """Log button btn lit (cyan) or not: the scale fill (render.fill_bands) was drawn with
-    (a session put back too)."""
-    cls = ["cv-on"] if fill.get("log") or fill.get("symlog") else []
-    if btn.css_classes != cls:
-        btn.css_classes = cls
-
-
 def km_format(run):
     """The hover's format of a position in km: 0.1 km, or to a tenth of the finest cells
     on a finer grid (2 m cells: "0.0000")."""

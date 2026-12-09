@@ -129,30 +129,6 @@ def test_map_and_a_sounding(ff, server, shots):
     ff.shot(f"{shots}/c_expanded.png")
 
 
-def test_map_log_button(ff, server, shots):
-    """The log button under the map's colorbar: lit once clicked (the map drawn again on a
-    log scale), off again on a second click."""
-    ff.go(server)
-    map_canvas(ff)
-    time.sleep(3)
-    ff.shot(f"{shots}/log_a_linear.png")
-    b = until(lambda: rects(ff, "button.bk-btn") and find(ff, "log"), 30)
-    assert b, "no log button"
-    x, y, w, h = map_canvas(ff)
-    assert b[0] > x + w * 0.85 and b[1] > y + h * 0.8, "the log button is not by the colorbar"
-    lit = "(() => {" + _WALK + r"""
-let on = false; walk(document, el => { if (el.classList && el.classList.contains('cv-on'))
-  on = true; }); return on; })()"""
-    click_text(ff, "log")
-    assert until(lambda: ff.js(lit), 60), "the log button did not light"
-    time.sleep(3)
-    ff.shot(f"{shots}/log_b_log.png")
-    click_text(ff, "log")
-    assert until(lambda: not ff.js(lit), 60), "the log button stayed lit"
-    time.sleep(2)
-    ff.shot(f"{shots}/log_c_linear_again.png")
-
-
 def test_workspaces_fill_a_short_window(ff, server):
     """Closed dialogs take no height, and the columns stop at the window's bottom."""
     ff.cmd("browsingContext.setViewport", {"context": ff.ctx,

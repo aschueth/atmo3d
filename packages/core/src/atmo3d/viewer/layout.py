@@ -273,8 +273,7 @@ class Layout:
                        flex_wrap="wrap", align_items="flex-end", gap="0 4px",
                        sizing_mode="stretch_width"), xs_look, d.panel,
             self.xs_status, self.xs_pd_btn,
-            pn.Column(_bokeh(self.xs_fig, sizing_mode="stretch_width"), self.xs_log_btn,
-                      margin=0, sizing_mode="stretch_width", styles={"position": "relative"}),
+            _bokeh(self.xs_fig, sizing_mode="stretch_width"),
             sizing_mode="stretch_width")
         return pn.Column(xs, scroll="y-auto", sizing_mode="stretch_both")
 
@@ -454,10 +453,9 @@ class Layout:
             styles={"flex": "0 0 auto", "height": "60px", "overflow-y": "auto",
                     "padding": "0 12px 0 60px"})
         self.map_area = map_area = pn.Column(
-            self.map_bar,
-            pn.Column(_bokeh(self.fig, sizing_mode="stretch_both"), self.log_btn, margin=0,
-                      sizing_mode="stretch_both",
-                      styles=dict(FILL, position="relative", **{"z-index": "0"})),
+            self.map_bar, _bokeh(self.fig, sizing_mode="stretch_both",
+                                        styles=dict(FILL, position="relative",
+                                                    **{"z-index": "0"})),
             self.items_bar, caption,
             *([self.inset] if getattr(self, "inset", None) is not None else []),
             sizing_mode="stretch_both",

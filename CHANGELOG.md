@@ -12,15 +12,15 @@ has a matching git tag.
   shifts looked up cells away from where they are. The map draws a stretched window on
   even pixels, each showing the cell it lies in, and the run's spacing reads as a range
   (e.g. "250–7000 m (stretched)").
-- **Log colour scale**: a **log** button under the colorbar of the map and of the
-  cross-section switches its fill to a logarithmic scale (click again for linear). With
-  Auto range on, the scale runs up to the decade above the largest value shown (37 → 100)
-  and down to the decade below its 1st percentile, 6 decades at most. A field with negative
-  values (u, v, w, vorticity) gets a **symmetric log** scale instead: ± the decade above its
-  largest |value|, linear within 1/1000 of that and log beyond, with its diverging colours
-  white at 0 (a small negative noise, as in a mixing ratio, keeps the plain log scale).
-  Every fill has the same choice as **Scale** in its Style drawer, and a figure made from
-  the map or section keeps it (a log fill whose range crosses 0 is drawn symlog).
+- **Log colour scale on the map and cross-section**: **Scale → Logarithmic** in a fill's
+  Style drawer (the first fill's and every more fill's). With Auto range on, the scale runs
+  up to the decade above the largest value shown (37 → 100) and down to the decade below
+  its 1st percentile, 6 decades at most. A field with negative values (u, v, w, vorticity)
+  gets a **symmetric log** scale instead: ± the decade above its largest |value|, linear
+  within 1/1000 of that and log beyond, with its diverging colours white at 0 (a small
+  negative noise, as in a mixing ratio, keeps the plain log scale). A figure made from the
+  map or section keeps it; in the Figure workspace, a log fill whose range crosses 0 is now
+  drawn symlog (it used to leave the negative values blank).
 
 ## 2.4.0 (2026-12-07)
 
