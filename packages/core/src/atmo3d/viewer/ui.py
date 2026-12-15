@@ -11,8 +11,8 @@ import panel as pn
 import param
 import math
 
-from bokeh.models import (CustomJSTickFormatter, FixedTicker, LinearAxis, LinearColorMapper,
-                          LogColorMapper)
+from bokeh.models import (CustomJS, CustomJSTickFormatter, FixedTicker, LinearAxis,
+                          LinearColorMapper, LogColorMapper)
 
 from ..core.render import symlog
 from ..core.vectors import FRAME_SHORT  # noqa: F401  (re-exported)
@@ -75,13 +75,97 @@ def _bokeh(fig, **kw):
     return pn.pane.Bokeh(fig, stylesheets=[FIGURE], **kw)
 
 
+# See-through surfaces drawn back to front.  WebGL blends a see-through mesh's triangles
+# in the order they are stored and plotly does not sort them, so where the far side of a
+# surface is stored after the near side it is drawn over it and the surface looks
+# inside out (marching cubes stores them bottom up: everything above the camera).  In the
+# browser, whenever the scene is drawn anew or the camera has moved (on letting go), each
+# mesh3d trace with opacity < 1 has its triangles ordered farthest first by the depth of
+# their centres in the camera's view (the gl scene's own model and view matrices), and
+# is redrawn with Plotly.react: nothing goes back to the server.  Installed on the pane's
+# graph div once (again when the div is new); the sorted index arrays are remembered so
+# the redraw it causes is not sorted again.
+DEPTH_SORT_JS = r"""
+const install = (tries) => {
+const view = Bokeh.index.find_one_by_id(m.id);
+const gd = view && view.container;
+if (!gd || !window.Plotly || typeof gd.on !== 'function') {
+  if (tries < 40) setTimeout(() => install(tries + 1), 250);  // (not drawn yet)
+  return;
+}
+if (!gd._a3sort) {
+  const st = {key: null, seen: null, done: new WeakSet(), queued: false};
+  st.sort = (tries) => {
+    st.queued = false;
+    const sc = gd._fullLayout && gd._fullLayout.scene && gd._fullLayout.scene._scene;
+    if (!sc || !sc.glplot || !sc.glplot.cameraParams || !gd.data) return;
+    const V = sc.glplot.cameraParams.view, M = sc.glplot.cameraParams.model;
+    const ds = sc.dataScale || [1, 1, 1];
+    // view-space depth of a data point (x, y, z): row 2 of view * model on the scaled point
+    const r = [0, 1, 2, 3].map(c =>
+      V[2] * M[4 * c] + V[6] * M[4 * c + 1] + V[10] * M[4 * c + 2] + V[14] * M[4 * c + 3]);
+    const key = r.map(v => v.toPrecision(6)).join(',');
+    // (the scene's matrices follow a camera move or a new figure over a few frames:
+    // sorted once they have held still a frame, and watched a little longer)
+    if (tries > 0) requestAnimationFrame(() => st.sort(tries - 1));
+    const still = key === st.seen;
+    st.seen = key;
+    if (!still && tries > 0) return;
+    const ax = r[0] * ds[0], ay = r[1] * ds[1], az = r[2] * ds[2];
+    let changed = false;
+    gd.data.forEach(t => {
+      if (t.type !== 'mesh3d' || !(t.opacity < 1) || !t.i || !t.i.length) return;
+      if (key === st.key && st.done.has(t.i)) return;
+      const x = t.x, y = t.y, z = t.z, I = t.i, J = t.j, K = t.k, n = I.length;
+      const d = new Float64Array(n);
+      for (let f = 0; f < n; f++) {
+        const a = I[f], b = J[f], c = K[f];
+        d[f] = ax * (x[a] + x[b] + x[c]) + ay * (y[a] + y[b] + y[c]) + az * (z[a] + z[b] + z[c]);
+      }
+      const ord = new Uint32Array(n);
+      for (let f = 0; f < n; f++) ord[f] = f;
+      ord.sort((p, q) => d[p] - d[q]);  // (most negative depth: farthest, drawn first)
+      const I2 = new Int32Array(n), J2 = new Int32Array(n), K2 = new Int32Array(n);
+      for (let f = 0; f < n; f++) { const o = ord[f]; I2[f] = I[o]; J2[f] = J[o]; K2[f] = K[o]; }
+      t.i = I2; t.j = J2; t.k = K2;
+      st.done.add(I2);
+      changed = true;
+    });
+    st.key = key;
+    if (changed) {
+      gd._a3sorts = (gd._a3sorts || 0) + 1;
+      window.Plotly.react(gd, gd.data, gd.layout);
+    }
+  };
+  st.later = (tries) => {
+    if (!st.queued) { st.queued = true; requestAnimationFrame(() => st.sort(tries)); }
+  };
+  gd.on('plotly_afterplot', () => st.later(10));
+  gd.on('plotly_relayout', () => st.later(30));
+  gd._a3sort = st;
+}
+gd._a3sort.later(30);
+};
+install(0);
+"""
+
+
 class Plotly3D(pn.pane.Plotly):
     """Plotly pane that does not take the browser's echo of a restyle back into the
     figure. Each trace update is sent as a Plotly.restyle, and the browser answers with
     the same data (plotly_restyle); arriving after a newer update (the streamline cursor
     pushes ~12 times a second) the stock pane writes the old data back into the figure
     and sends it again, so the highlights jump back and forth. Only a legend click's
-    show/hide is kept."""
+    show/hide is kept.  See-through surfaces are kept sorted back to front in the
+    browser (DEPTH_SORT_JS)."""
+
+    def _get_model(self, doc, root=None, parent=None, comm=None):
+        model = super()._get_model(doc, root, parent, comm)
+        cb = CustomJS(args=dict(m=model), code=DEPTH_SORT_JS)
+        for prop in ("data", "data_sources", "relayout_data"):
+            model.js_on_change(prop, cb)
+        model.js_on_event("document_ready", cb)
+        return model
 
     @param.depends("restyle_data", watch=True)
     def _update_figure_style(self):

@@ -5,6 +5,12 @@ has a matching git tag.
 
 ## Unreleased
 
+- **Fix**: see-through isosurfaces (and the volume layer's surfaces) in the 3D view no
+  longer look inside out when seen from below or from inside the scene. Their triangles
+  were drawn in the order they were made, bottom up, so above the camera the far side was
+  drawn over the near one. The browser now orders them farthest first for the camera
+  whenever the scene is drawn and each time you let go after rotating, zooming or
+  panning. While you drag, the old order holds until you let go.
 - **Fix**: runs on a **stretched horizontal grid** (CM1's `stretch_x` / `stretch_y`) are
   placed by their real grid coordinates, not a mean spacing. Zooming in on the map showed
   only a small box around the middle of the view; clicked soundings, cross-sections, the

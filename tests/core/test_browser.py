@@ -240,3 +240,78 @@ def test_first_run_page(ff, tmp_path, shots):
     finally:
         p.terminate()
         p.wait(30)
+
+
+_SORT_APP = '''
+import numpy as np, panel as pn, plotly.graph_objects as go
+from skimage.measure import marching_cubes
+from atmo3d.viewer.ui import Plotly3D
+g = np.linspace(-1, 1, 30)
+Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
+v, f, _, _ = marching_cubes(np.sqrt(X**2 + Y**2 + Z**2), 0.7)  # (stored bottom up)
+k, j, i = v.T / 29 * 2 - 1
+fig = go.Figure([go.Mesh3d(x=i, y=j, z=k, i=f[:, 0], j=f[:, 1], k=f[:, 2], opacity=0.5),
+                 go.Mesh3d(x=i, y=j, z=k, i=f[:, 0], j=f[:, 1], k=f[:, 2], opacity=1.0)])
+fig.update_layout(scene=dict(camera=dict(eye=dict(x=1.6, y=0.8, z=-0.9))), uirevision="k")
+pn.panel(Plotly3D(fig, width=700, height=560)).servable()
+'''
+
+# [faces of trace 0 out of depth order (farther after nearer), sorts done, trace 1's
+# first faces' i] for the current camera
+_SORT_STATE = "(() => {" + _WALK + r"""
+let gd = null; walk(document, el => { if (!gd && el.classList &&
+  el.classList.contains('js-plotly-plot')) gd = el; });
+if (!gd || !gd._fullLayout || !gd._fullLayout.scene._scene) return null;
+const sc = gd._fullLayout.scene._scene, V = sc.glplot.cameraParams.view,
+      M = sc.glplot.cameraParams.model, ds = sc.dataScale;
+const r = [0, 1, 2, 3].map(c => V[2]*M[4*c] + V[6]*M[4*c+1] + V[10]*M[4*c+2] + V[14]*M[4*c+3]);
+const t = gd.data[0]; let bad = 0, prev = -Infinity;
+for (let f = 0; f < t.i.length; f++) { const a = t.i[f], b = t.j[f], c = t.k[f];
+  const d = r[0]*ds[0]*(t.x[a]+t.x[b]+t.x[c]) + r[1]*ds[1]*(t.y[a]+t.y[b]+t.y[c])
+          + r[2]*ds[2]*(t.z[a]+t.z[b]+t.z[c]);
+  if (d < prev - 1e-9) bad++; prev = d; }
+window._a3gd = gd;
+return JSON.stringify([bad, gd._a3sorts || 0, Array.from(gd.data[1].i.slice(0, 50))]); })()
+"""
+
+
+def test_see_through_surfaces_drawn_back_to_front(ff, tmp_path):
+    """A see-through isosurface's triangles come out of marching cubes bottom up, and
+    plotly blends them in that order: from below, the far side covered the near one.
+    In the 3D pane they are ordered farthest first for the camera, again after the
+    camera moves; opaque surfaces are left as they are."""
+    app = tmp_path / "sortapp.py"
+    app.write_text(_SORT_APP)
+    port = free_port()
+    p = subprocess.Popen([sys.executable, "-m", "panel", "serve", str(app), "--port", str(port)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        assert until(lambda: _up(f"http://127.0.0.1:{port}/sortapp"), 60), "no server"
+        ff.go(f"http://127.0.0.1:{port}/sortapp")
+
+        def state(sorts):
+            s = ff.js(_SORT_STATE)
+            s = json.loads(s) if s else None
+            return s if s and s[1] >= sorts and s[0] == 0 else None
+        st = until(lambda: state(1), 60)
+        assert st, f"not sorted on load: {ff.js(_SORT_STATE)}"
+        import numpy as np
+        from skimage.measure import marching_cubes
+        g = np.linspace(-1, 1, 30)
+        Z, Y, X = np.meshgrid(g, g, g, indexing="ij")
+        _, f, _, _ = marching_cubes(np.sqrt(X**2 + Y**2 + Z**2), 0.7)
+        assert st[2] == f[:50, 0].tolist(), "the opaque surface was re-ordered"
+        ff.js("window.Plotly.relayout(window._a3gd, "
+              "{'scene.camera.eye': {x: -0.4, y: 1.5, z: 1.2}})")
+        assert until(lambda: state(st[1] + 1), 30), \
+            f"not sorted after the camera moved: {ff.js(_SORT_STATE)}"
+    finally:
+        p.terminate()
+        p.wait(30)
+
+
+def _up(url):
+    try:
+        return urllib.request.urlopen(url, timeout=5).status == 200
+    except Exception:  # noqa: BLE001
+        return False
