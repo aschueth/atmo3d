@@ -8,8 +8,8 @@ from matplotlib.patches import Circle, Rectangle
 from matplotlib.ticker import MultipleLocator
 from matplotlib.transforms import Bbox
 
-from .base import (ENTRIES, colormap, _bounds, _steps, _norm, _levels, _cell, _key_layer,
-                   _symlog)
+from .base import (ENTRIES, colormap, contour_colors, _bounds, _steps, _norm, _levels, _cell,
+                   _key_layer, _symlog)
 from .v2 import block_view, _panel_layers
 
 def _fill(ax, x, y, a, lay):
@@ -39,7 +39,7 @@ def _contour(ax, x, y, a, lay):
     if not lv or not np.isfinite(a).any():
         return None
     ls = ["dashed" if (v < 0 and lay.get("neg_dashed", True)) else "solid" for v in lv]
-    cs = ax.contour(x, y, a, lv, colors=lay.get("color", "k"),
+    cs = ax.contour(x, y, a, lv, colors=contour_colors(lay, lv) or lay.get("color", "k"),
                     linewidths=float(lay.get("lw", 1.0)), linestyles=ls)
     if lay.get("clabel"):
         ax.clabel(cs, fmt=lay.get("clabel_fmt") or "%g",
@@ -522,9 +522,10 @@ def _contour_key(fig, spec, fs, layers=None):
     r0, step = float(ck.get("r0", 0.35)), float(ck.get("step", 0.15))
     c, yoff = 0.5, float(ck.get("yoffset", 0.06))
     kfs = float(ck.get("fs", fs))
+    rings = contour_colors(lay) or [lay.get("color", "k")] * len(labels)
     for n, lab in enumerate(labels):
         kx.add_patch(Circle((c, c - n * step - yoff), radius=max(r0 - n * step, 0.01),
-                            ec=lay.get("color", "k"), fc="none", lw=1.5))
+                            ec=rings[n], fc="none", lw=1.5))
         kx.text(c, (c - n * step) + (r0 - n * step), lab, ha="center", va="center",
                 fontsize=kfs)
     kx.text(c, c - (len(labels) - 1) * step - yoff, str(ck.get("label", "")), ha="center",

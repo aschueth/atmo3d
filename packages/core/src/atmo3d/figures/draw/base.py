@@ -590,11 +590,31 @@ def entry_colors(spec, d, key, n_key, p, data_runs=False):
             for j, (e, k) in enumerate(zip(es, runs))]
 
 
+def contour_colors(lay, lv=None):
+    """A contour layer's colour of each level (lv, default its levels) when it is
+    coloured by level ("by_cmap"): its colormap spread from the lowest level to the
+    highest (a diverging map white at 0 when they straddle it); None when it has one
+    colour."""
+    if not lay.get("by_cmap"):
+        return None
+    lv = list(_levels(lay.get("levels", "")) if lv is None else lv)
+    if not lv:
+        return []
+    lo, hi = float(min(lv)), float(max(lv))
+    cm = colormap(lay.get("cmap") or "viridis", bool(lay.get("reverse", False)), False,
+                  lo, hi)
+    f = [0.5] * len(lv) if hi == lo else [(float(v) - lo) / (hi - lo) for v in lv]
+    return [matplotlib.colors.to_hex(cm(x), keep_alpha=True) for x in f]
+
+
 def layer_color(spec, lay, d):
     """Colour of a layer in panel data d: the run's (a track with "run_color"), else
     its own."""
     if lay.get("run_color"):  # (the layer's own run, else the panel's)
         return run_color(spec, int(d.get("run", 0) if lay.get("run") is None else lay["run"]))
+    cc = contour_colors(lay) if lay.get("type") == "contour" else None
+    if cc:  # (coloured by level: its middle level's)
+        return cc[len(cc) // 2]
     return lay.get("color", "k")
 
 

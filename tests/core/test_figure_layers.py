@@ -300,3 +300,33 @@ def test_table_times_box():
     assert fg.times_text([1800.0, 5400.0]) == "30, 90"
 
 
+
+
+def test_contours_coloured_by_level():
+    """A contour layer coloured by level: each level its colour of the colormap, lowest to
+    highest (reversed when asked); the legend line and contour key follow them."""
+    import matplotlib
+    import matplotlib.pyplot as plt
+    from atmo3d.figures.draw.base import contour_colors, layer_color
+    from atmo3d.figures.draw.layers import _contour
+    from atmo3d.figures import schema as S
+    lay = dict(type="contour", levels="-4:4:2", color="k")
+    assert contour_colors(lay) is None and layer_color({}, lay, {}) == "k"
+    lay.update(by_cmap=True, cmap="viridis")
+    cc = contour_colors(lay)
+    vir = matplotlib.colormaps["viridis"]
+    assert len(cc) == 5 and cc[0] == matplotlib.colors.to_hex(vir(0.0), keep_alpha=True) \
+        and cc[-1] == matplotlib.colors.to_hex(vir(1.0), keep_alpha=True)
+    rev = contour_colors(dict(lay, reverse=True))
+    assert (rev[0], rev[-1]) == (cc[-1], cc[0])
+    assert layer_color({}, lay, {}) == cc[2]
+    y, x = np.mgrid[-5:5:41j, -5:5:41j]
+    fig, ax = plt.subplots()
+    cs = _contour(ax, x[0], y[:, 0], x, lay)
+    drawn = [matplotlib.colors.to_hex(c, keep_alpha=True) for c in cs.get_edgecolor()]
+    assert drawn == cc
+    plt.close(fig)
+    # its settings: the colormap rows when on, the one colour when off
+    keys = {r.id for r in S.ROWS if "contour" in r.types}
+    assert {"layer.by_cmap", "layer.cmap~contour", "layer.reverse~contour",
+            "layer.color~contour"} <= keys

@@ -268,3 +268,19 @@ def test_no_layer_there_is_an_error():
         W.write(_doc(), S.row_for("layer.on", "fill"), Where("panel", "plan", 1, layer=7), True)
     assert W.value(_doc(), S.row_for("layer.on", "fill"),
                    Where("panel", "plan", 1, layer=7)) is True  # (its default)
+
+
+def test_contours_coloured_by_level_show_a_colormap():
+    """A contour layer's Colour by level: its colormap and Reverse in place of its colour,
+    written to the layer (a panel's own setting over the shared layer's)."""
+    doc, cont = _doc(), Where("kind", "plan", layer="l1")
+    assert _offered(doc, "layer.color", cont) and not _offered(doc, "layer.cmap", cont)
+    W.write(doc, S.row_for("layer.by_cmap", "contour"), cont, True)
+    assert _offered(doc, "layer.cmap", cont) and _offered(doc, "layer.reverse", cont)
+    assert not _offered(doc, "layer.color", cont)
+    W.write(doc, S.row_for("layer.cmap", "contour"), cont, "RdBu_r")
+    assert doc["layers"]["l1"]["by_cmap"] is True and doc["layers"]["l1"]["cmap"] == "RdBu_r"
+    p1 = Where("panel", "plan", 1, layer=1)
+    W.write(doc, S.row_for("layer.cmap", "contour"), p1, "magma")
+    assert W.value(doc, S.row_for("layer.cmap", "contour"), p1) == "magma"
+    assert W.value(doc, S.row_for("layer.cmap", "contour"), cont) == "RdBu_r"

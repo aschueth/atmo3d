@@ -5,6 +5,10 @@ has a matching git tag.
 
 ## Unreleased
 
+- **Contours coloured by level** (Figure workspace): a contour layer's *Colour by level*
+  (under Look) draws each level in its own colour from a colormap (with *Reverse*), from
+  the lowest level to the highest; a diverging map keeps white at 0. Its legend line
+  and the contour key use the same colours.
 - **Fix**: **Save animation** (GIF or MP4) in the Figure workspace's Export dialog failed
   with "name 'config' is not defined" before drawing anything.
 - **CM1 output in a zarr store**: a run folder holding `cm1out.zarr`, as written by

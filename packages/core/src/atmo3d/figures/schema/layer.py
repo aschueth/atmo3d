@@ -229,7 +229,14 @@ FILL_ROWS = [
 ]
 
 LOOK_ROWS = [
-    *L(("contour", "vectors", "line", "sector", "boundaries"), "Look",
+    *L(("contour",), "Look",
+       ("by_cmap", "Colour by level", TOGGLE, False,
+        {"help": "Each contour level in its own colour from a colormap, from the lowest "
+                 "level to the highest (a diverging map white at 0 when they straddle it)"}),
+       ("cmap", "Colormap", CMAP, "viridis", {"when": "by_cmap", "tag": "contour"}),
+       ("reverse", "Reverse", TOGGLE, False, {"when": "by_cmap", "tag": "contour"}),
+       ("color", "Colour", COLOUR, "k", {"when": "!by_cmap", "tag": "contour"})),
+    *L(("vectors", "line", "sector", "boundaries"), "Look",
        ("color", "Colour", COLOUR, "k")),
     *L(("contour", "line", "sector", "boundaries"), "Look",
        ("lw", "Line width", number(step=0.25), 1.0)),
