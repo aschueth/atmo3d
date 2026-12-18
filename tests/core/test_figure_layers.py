@@ -3,9 +3,12 @@ and the Sector layer, differences,
 time windows / swaths, style presets and copying a layer's look."""
 import json
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
+from atmo3d.core.run import GridPositions
 from conftest import difference_layer, edited_v1, new_spec, render, set_look, swath_layer
 
 
@@ -86,11 +89,13 @@ def test_time_window_layer(ed):
     assert any(f.endswith(".npz") for f in __import__("os").listdir(swath.cache_dir()))
 
 
-class _Run:
-    """A tiny run on a 1 km grid with three outputs a minute apart."""
+class _Run(GridPositions):
+    """A tiny run on a 1 km grid (8 x 3 columns) with three outputs a minute apart."""
     def __init__(self, umove=0.0):
         self.times, self.dx, self.dy, self.files = [0.0, 60.0, 120.0], 1000.0, 1000.0, []
         self.umove, self.vmove, self.path = umove, 0.0, f"fake-{umove}"
+        self.xh, self.yh = np.arange(8.0), np.arange(3.0)
+        self.ni, self.nj = 8, 3
 
 
 class _Fields:
@@ -201,11 +206,14 @@ def test_vectors_as_barbs_in_knots():
     assert isinstance(ax.collections[-1], Quiver)
 
 
+class _Grid(GridPositions, SimpleNamespace):
+    """A run's grid: xh, yh and what GridPositions gives."""
+
+
 def test_strip_averaged_section():
-    from types import SimpleNamespace
     from atmo3d.figures.spec.arrays import _strip
-    run = SimpleNamespace(dx=1000.0, dy=1000.0, z=np.array([0.5, 1.5]), terrain=False,
-                          grid=True)
+    run = _Grid(dx=1000.0, dy=1000.0, z=np.array([0.5, 1.5]), terrain=False, grid=True,
+                xh=np.arange(11.0), yh=np.arange(11.0), ni=11, nj=11)
     vol = np.broadcast_to((np.arange(11.0) ** 2)[None, :, None], (2, 11, 11)).copy()
     fi, fj, zq = np.arange(2.0, 9.0), np.full(7, 5.0), np.array([0.5, 1.0])
     line = _strip(run, vol, fi, fj, zq, (0.0, 1.0), 0.0)  # along x, at y index 5
