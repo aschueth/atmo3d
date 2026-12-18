@@ -5,6 +5,20 @@ has a matching git tag.
 
 ## Unreleased
 
+- **CM1 output in a zarr store**: a run folder holding `cm1out.zarr`, as written by
+  `output_format = 3` (zarr with ZFP compression) in the cm1r22.0_NSSL fork of CM1, opens
+  as a CM1 run. Fields, coordinates and times are read as from `cm1out.nc`. While the run
+  is going, only finished output times are shown (those the store's metadata lists), and
+  **Reopen** picks up new ones. Each field is read and cached as a whole volume, since its
+  chunks hold all levels. A folder with both netCDF files and a store is read from the
+  netCDF files. Pressure decomposition is not offered on these runs, because it writes
+  its fields into the output files. Needs `numcodecs` and `zfpy`
+  (`conda install -c conda-forge numcodecs zfpy`, now in `environment.yml`).
+- **Terrain in CM1 zarr runs**: with `zs` and `zhval` in the output, the levels follow the
+  ground, which may move with the domain. Heights above ground or sea level, maps at a
+  height, sections, soundings and the 3D view use each output time's own level heights,
+  and the fields `zagl` and `zmsl` are offered. The ground line in sections, the ground
+  in the 3D view and the sounding's surface height are still the first time's.
 - **Fix**: see-through isosurfaces (and the volume layer's surfaces) in the 3D view no
   longer look inside out when seen from below or from inside the scene. Their triangles
   were drawn in the order they were made, bottom up, so above the camera the far side was

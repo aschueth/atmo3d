@@ -12,6 +12,11 @@ authors = [{ name = "Bobby Saba", email = "bobbysabawx@gmail.com" }]
 license = { text = "GPL-3.0-or-later" }
 dependencies = ["atmo3d-core", "netCDF4>=1.7", "numpy>=1.26"]
 
+[project.optional-dependencies]
+# CM1 output written as a zarr store with ZFP compression (output_format = 3 of the
+# cm1r22.0_NSSL fork): pip install "atmo3d-cm1[zarr]"
+zarr = ["numcodecs>=0.13", "zfpy>=1.0"]
+
 [project.entry-points."atmo3d.datatypes"]
 cm1 = "atmo3d_cm1:register"
 
