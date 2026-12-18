@@ -5,6 +5,8 @@ has a matching git tag.
 
 ## Unreleased
 
+- **Fix**: **Save animation** (GIF or MP4) in the Figure workspace's Export dialog failed
+  with "name 'config' is not defined" before drawing anything.
 - **CM1 output in a zarr store**: a run folder holding `cm1out.zarr`, as written by
   `output_format = 3` (zarr with ZFP compression) in the cm1r22.0_NSSL fork of CM1, opens
   as a CM1 run. Fields, coordinates and times are read as from `cm1out.nc`. While the run

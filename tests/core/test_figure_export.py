@@ -2,6 +2,7 @@
 figures of parts."""
 
 import numpy as np
+import pytest
 
 from atmo3d.figures import spec as fg
 from conftest import txt
@@ -23,6 +24,30 @@ def test_animation_needs_panels_that_step(ed):
     ed.from_series()
     ed._on_anim()
     assert "nothing to step" in txt(ed.an_msg.object)
+
+
+@pytest.mark.parametrize("fmt", ["gif", "mp4"])
+def test_animation_saved(ed, tmp_path, monkeypatch, fmt):
+    """Save animation writes the file (the save path resolved: ~ and $VARS expanded)."""
+    import os
+    from conftest import wait
+    if fmt == "mp4" and fg.video_encoder() is None:
+        pytest.skip("no video encoder (ffmpeg)")
+    from conftest import new_spec
+    one = new_spec(ed, "plan", 1, 1)  # (one panel at an early time: later ones to step to)
+    monkeypatch.setattr(ed, "_figure_now", lambda: one)
+    monkeypatch.setenv("A3_ANIM_DIR", str(tmp_path))
+    monkeypatch.setattr(ed.v.confirm, "ask", lambda paths, then: then())
+    ed.an_path.value = "$A3_ANIM_DIR/loop"
+    ed.an_fmt.value = fmt
+    ed.an_dpi.value = 40
+    ed.an_frames.value = False
+    ed._on_anim()
+    assert "Choose where" not in txt(ed.an_msg.object)
+    out = os.path.join(str(tmp_path), "loop." + fmt)
+    wait(lambda: os.path.exists(out) and not ed.an_go.disabled, tmax=180,
+         msg=f"the {fmt} written: {txt(ed.an_msg.object)}")
+    assert os.path.getsize(out) > 1000
 
 
 def test_animation_frames_stop_where_a_panel_runs_out():

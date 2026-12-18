@@ -11,6 +11,7 @@ from functools import partial
 
 import panel as pn
 
+from .. import config
 from . import draw as figdraw, spec as fg
 from .batch import (MAX_FRAMES, anim_frame, auto_ends, frame_image, frame_pixels,
                     frame_pool, pixels_image)
